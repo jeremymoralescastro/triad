@@ -1,7 +1,8 @@
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { cleanTitle } from '@/lib/title'
 import { hueShift } from '@/lib/hue'
-import { Clock, Pause, Play, Volume2 } from 'lucide-react'
+import { Clock, Ellipsis, Pause, Play, Volume2 } from 'lucide-react'
+import { isAndroid } from '@/lib/platform'
 import type { Item } from '@shared/types'
 import { usePlayer } from '@/lib/store'
 import { openSongMenu, playItem } from '@/lib/view'
@@ -68,6 +69,11 @@ export function TrackTable({ items, playlist }: { items: Item[]; playlist?: { id
               </div>
               <span className="truncate text-[14px] text-mute">{it.album ?? ''}</span>
               <span className="pr-2 text-right text-[14px] tabular-nums text-mute">{it.duration ?? ''}</span>
+              {isAndroid && it.videoId && (
+                <button aria-label={`More options for ${it.title}`} className="grid size-9 place-items-center rounded-full text-white/55"
+                  onClick={(e) => { e.stopPropagation(); (e.currentTarget.closest('[role="row"]') as HTMLElement | null)?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: e.clientX, clientY: e.clientY })) }}>
+                  <Ellipsis size={18} />
+                </button>)}
             </div>
           )
         })}

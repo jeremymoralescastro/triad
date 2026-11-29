@@ -14,6 +14,8 @@ export interface NativeApi {
   setStatusBar(light: boolean): void                 // dark icons for light themes
   log(msg: string): void
   appVersion(): string
+  discordAvailable?(): boolean                       // this build can show Discord status
+  setDiscord?(on: boolean): void                     // show / hide "Listening to …" on Discord
 }
 
 const real = (window as unknown as { TriadNative?: NativeApi }).TriadNative

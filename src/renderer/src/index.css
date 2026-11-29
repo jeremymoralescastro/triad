@@ -255,15 +255,163 @@ input[type="range"].hue-slider::-webkit-slider-thumb { -webkit-appearance: none;
 /* ================= Android app (the page sets <html class="android">; nothing here affects desktop) ================= */
 .android body { overscroll-behavior: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 .android ::-webkit-scrollbar { width: 0; height: 0 }
-/* sliders: always show the thumb (there's no hover on a touch screen) and give fingers more to grab */
-.android input[type="range"].slider { height: 28px; }
-.android input[type="range"].slider::-webkit-slider-thumb { opacity: 1; width: 14px; height: 14px; margin-top: -5px; }
+.android .scroll-area { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+
+/* the app draws behind the status bar / camera cut-out / navigation bar; Android passes their sizes in (--sat/--sar/--sab/--sal) */
+.safe-top { padding-top: calc(var(--sat, 0px) + 8px); }
+.safe-bottom { padding-bottom: var(--sab, 0px); }
+.safe-x { margin-left: var(--sal, 0px); margin-right: var(--sar, 0px); }
+.android [role="dialog"][aria-label="Settings"] { max-height: calc(100% - var(--sat, 0px) - var(--sab, 0px) - 16px); }
+
+/* smoothness: phones pay a lot for live background blur, so the glass is drawn without it (the artwork wash still shows through) */
+.android .glass, .android .lens, .android .blue-glass { -webkit-backdrop-filter: none; backdrop-filter: none; }
+.android[data-theme='glass'] .glass { background: linear-gradient(160deg, rgba(255,255,255,.085), rgba(255,255,255,.02)), rgba(12,14,20,.66); box-shadow: inset 0 1px 0 rgba(255,255,255,.16), 0 12px 30px rgba(0,0,0,.35); }
+.android[data-theme='glass'] .menu-pop { -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+
+/* touch feedback: everything you can press gives a little */
+.android button, .android [role="row"], .android [role="button"] { transition: scale .14s cubic-bezier(.2,.8,.2,1), background-color .2s, color .2s, opacity .2s; }
+.android button:active:not(:disabled), .android [role="button"]:active { scale: .95; }
+.android [role="row"]:active { scale: .985; background-color: rgba(255,255,255,.07); }
+.tap:active { scale: .9 !important; }
+
+/* sliders: always show the thumb (no hover on a touch screen) and give fingers more to grab */
+.android input[type="range"].slider { height: 30px; }
+.android input[type="range"].slider::-webkit-slider-thumb { opacity: 1; width: 15px; height: 15px; margin-top: -5.5px; box-shadow: 0 1px 6px rgba(0,0,0,.4); }
 .android .np-scrub { font-size: 12px; }
 .android .np-scrub input[type="range"].slider::-webkit-slider-runnable-track { height: 4px; }
-/* track lists: # · title · duration (no album column on a phone) */
-.android [role="table"] [role="row"] { grid-template-columns: 28px minmax(0, 1fr) 44px; gap: 10px; padding-left: 4px; padding-right: 4px; }
+
+/* track lists: # · title · duration (no album column on a phone), rows rise in one after another */
+.android [role="table"] [role="row"] { grid-template-columns: 24px minmax(0, 1fr) 40px 34px; gap: 8px; padding-left: 2px; padding-right: 0; border-radius: 14px; }
+.android [role="table"] [role="row"] > span:last-of-type { padding-right: 0; font-size: 13px; }
 .android [role="table"] [role="row"] > :nth-child(3) { display: none; }
-/* Now Playing / sign-in sheets slide up */
-@keyframes np-in { from { transform: translateY(40px); opacity: 0 } to { transform: none; opacity: 1 } }
-.np-in { animation: np-in .32s cubic-bezier(.2,.8,.2,1) both; }
-@media (prefers-reduced-motion: reduce) { .np-in { animation: none } }
+@keyframes rise { from { opacity: 0; transform: translateY(10px) } to { opacity: 1; transform: none } }
+.android [role="table"] > div > [role="row"] { animation: rise .38s cubic-bezier(.2,.8,.2,1) backwards; }
+.android section .grid > button { animation: rise .42s cubic-bezier(.2,.8,.2,1) backwards; border-radius: 18px; }
+.android [role="table"] > div > [role="row"]:nth-child(2), .android section .grid > button:nth-child(2) { animation-delay: 30ms }
+.android [role="table"] > div > [role="row"]:nth-child(3), .android section .grid > button:nth-child(3) { animation-delay: 60ms }
+.android [role="table"] > div > [role="row"]:nth-child(4), .android section .grid > button:nth-child(4) { animation-delay: 90ms }
+.android [role="table"] > div > [role="row"]:nth-child(5), .android section .grid > button:nth-child(5) { animation-delay: 120ms }
+.android [role="table"] > div > [role="row"]:nth-child(6), .android section .grid > button:nth-child(6) { animation-delay: 150ms }
+.android [role="table"] > div > [role="row"]:nth-child(7), .android section .grid > button:nth-child(7) { animation-delay: 180ms }
+.android [role="table"] > div > [role="row"]:nth-child(n+8), .android section .grid > button:nth-child(n+8) { animation-delay: 210ms }
+
+/* album / playlist / artist header: stacked and centred on a phone */
+.android [data-hero] { flex-direction: column; align-items: center; text-align: center; margin: 0 0 6px; padding: 10px 0 14px; gap: 18px; }
+.android [data-hero] > :first-child { width: min(60vw, 250px); height: min(60vw, 250px); border-radius: 22px; box-shadow: 0 22px 50px rgba(0,0,0,.55); animation: hero-in .5s cubic-bezier(.2,.8,.2,1) backwards; }
+.android [data-hero] > :first-child.rounded-full { border-radius: 9999px; }
+.android [data-hero] h1 { font-size: 27px; line-height: 1.12; -webkit-line-clamp: 3; }
+.android [data-hero] + div { justify-content: center; }
+@keyframes hero-in { from { opacity: 0; transform: scale(.9) } to { opacity: 1; transform: none } }
+
+/* page changes */
+@keyframes pg-push { from { opacity: 0; transform: translateX(36px) } to { opacity: 1; transform: none } }
+@keyframes pg-pop { from { opacity: 0; transform: translateX(-36px) } to { opacity: 1; transform: none } }
+@keyframes pg-tab { from { opacity: 0; transform: translateY(8px) } to { opacity: 1; transform: none } }
+.pg-push { animation: pg-push .34s cubic-bezier(.2,.8,.2,1) backwards; }
+.pg-pop { animation: pg-pop .34s cubic-bezier(.2,.8,.2,1) backwards; }
+.pg-tab { animation: pg-tab .3s cubic-bezier(.2,.8,.2,1) backwards; }
+.title-in { animation: pg-tab .35s cubic-bezier(.2,.8,.2,1) backwards; }
+
+/* bottom tabs: a soft pill slides to the one you're on */
+.nav-pill { left: 0; background: rgba(255,255,255,.08); transition: transform .38s cubic-bezier(.2,.9,.25,1.1), opacity .3s; }
+
+/* mini player */
+@keyframes mini-in { from { opacity: 0; transform: translateY(24px) scale(.96) } to { opacity: 1; transform: none } }
+.mini-in { animation: mini-in .45s cubic-bezier(.2,.8,.2,1) backwards; }
+.mini { transition: transform .32s cubic-bezier(.2,.8,.2,1); }
+@keyframes nudge-left { 0% { transform: none } 40% { transform: translateX(-26px) } 100% { transform: none } }
+@keyframes nudge-right { 0% { transform: none } 40% { transform: translateX(26px) } 100% { transform: none } }
+.nudge-left { animation: nudge-left .32s cubic-bezier(.2,.8,.2,1); }
+.nudge-right { animation: nudge-right .32s cubic-bezier(.2,.8,.2,1); }
+@keyframes art-in { from { opacity: 0; transform: scale(.82) } to { opacity: 1; transform: none } }
+.art-in { animation: art-in .4s cubic-bezier(.2,.9,.3,1.2) backwards; }
+@keyframes slide-next { from { opacity: 0; transform: translateX(42%) scale(.9) } to { opacity: 1; transform: none } }
+@keyframes slide-prev { from { opacity: 0; transform: translateX(-42%) scale(.9) } to { opacity: 1; transform: none } }
+.slide-next { animation: slide-next .42s cubic-bezier(.2,.85,.25,1) backwards; }
+.slide-prev { animation: slide-prev .42s cubic-bezier(.2,.85,.25,1) backwards; }
+@keyframes heart-pop { 0% { transform: scale(1) } 35% { transform: scale(1.35) } 70% { transform: scale(.92) } 100% { transform: scale(1) } }
+.heart-pop { animation: heart-pop .42s cubic-bezier(.2,.8,.2,1); }
+@keyframes icon-swap { from { opacity: 0; transform: scale(.6) rotate(-20deg) } to { opacity: 1; transform: none } }
+.icon-swap { display: grid; animation: icon-swap .24s cubic-bezier(.2,.9,.3,1.3) backwards; }
+
+/* Now Playing sheet */
+@keyframes np-in { from { transform: translateY(100%); border-radius: 32px } to { transform: none; border-radius: 0 } }
+@keyframes np-out { from { transform: translateY(var(--np-y, 0px)) } to { transform: translateY(100%); border-radius: 32px } }
+.np-in { animation: np-in .42s cubic-bezier(.2,.9,.25,1) backwards; }
+.np-out { animation: np-out .26s cubic-bezier(.4,0,1,1) forwards; }
+.np { transition: transform .32s cubic-bezier(.2,.8,.2,1), border-radius .32s; will-change: transform; }
+.wash { image-rendering: auto; filter: saturate(1.2); opacity: 0; transition: opacity .9s cubic-bezier(.4,0,.2,1); }
+.wash[data-on="1"] { opacity: .7; }
+/* lyrics: the new song's lines fade up instead of popping in */
+.np-lyrics aside > div > div, .np-lyrics aside > div > p { animation: pane-in .45s cubic-bezier(.2,.8,.2,1) backwards; }
+.art-big { box-shadow: 0 30px 70px rgba(0,0,0,.6); transition: transform .55s cubic-bezier(.2,.9,.25,1.15), box-shadow .55s; animation: art-in .5s cubic-bezier(.2,.9,.3,1.1) backwards; }
+.art-big.art-paused { transform: scale(.86); box-shadow: 0 16px 40px rgba(0,0,0,.45); }
+.art-big.slide-next { animation: slide-next .45s cubic-bezier(.2,.85,.25,1) backwards; }
+.art-big.slide-prev { animation: slide-prev .45s cubic-bezier(.2,.85,.25,1) backwards; }
+.play-big { box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+.np-tool svg { width: 22px; height: 22px; }
+@keyframes pane-in { from { opacity: 0; transform: translateY(14px) } to { opacity: 1; transform: none } }
+.pane-in { animation: pane-in .32s cubic-bezier(.2,.8,.2,1) backwards; }
+.q-row { animation: rise .36s cubic-bezier(.2,.8,.2,1) backwards; }
+.np-lyrics aside { background: transparent !important; border: 0 !important; box-shadow: none !important; border-radius: 0 !important; }
+.np-lyrics aside > h2 { display: none; }
+.np-lyrics aside > div { padding-left: 2px; padding-right: 2px; }
+
+/* pop-ups and sheets */
+@keyframes pop-in { from { opacity: 0; transform: scale(.92) translateY(-6px) } to { opacity: 1; transform: none } }
+.pop-in { animation: pop-in .22s cubic-bezier(.2,.9,.3,1.2) backwards; }
+@keyframes fade-in { from { opacity: 0 } to { opacity: 1 } }
+.fade-in { animation: fade-in .25s ease backwards; }
+@keyframes sheet-in { from { transform: translateY(100%) } to { transform: none } }
+.sheet-in { animation: sheet-in .38s cubic-bezier(.2,.9,.25,1) backwards; }
+.android .menu-pop { animation: pop-in .2s cubic-bezier(.2,.9,.3,1.2) backwards; }
+.android .menu-pop.sheet-in { animation: sheet-in .38s cubic-bezier(.2,.9,.25,1) backwards; }
+
+/* loading placeholders */
+@keyframes skel { from { background-position: 120% 0 } to { background-position: -120% 0 } }
+.skel { background: linear-gradient(100deg, rgba(255,255,255,.06) 30%, rgba(255,255,255,.14) 50%, rgba(255,255,255,.06) 70%) 0 0 / 250% 100%; animation: skel 1.3s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .pg-push, .pg-pop, .pg-tab, .title-in, .mini-in, .art-in, .heart-pop, .icon-swap, .np-in, .pane-in, .q-row, .pop-in, .fade-in, .sheet-in, .skel,
+  .android [role="table"] > div > [role="row"], .android section .grid > button, .android [data-hero] > :first-child { animation: none !important; }
+}
+
+/* ================= Android, Apple-Music-style chrome ================= */
+/* content scrolls under soft scrims instead of being cut off at hard edges */
+.top-bar { transition: background-color .25s ease, box-shadow .25s ease; }
+.top-bar-on { background: rgba(14,14,17,.94); box-shadow: 0 .5px 0 rgba(255,255,255,.1), 0 10px 24px rgba(0,0,0,.35); }
+.page-pad { padding-top: calc(var(--sat, 0px) + 70px); padding-bottom: calc(var(--sab, 0px) + 160px); }
+.lib-pad { padding-top: calc(var(--sat, 0px) + 66px); padding-bottom: calc(var(--sab, 0px) + 150px); }
+.aside-pad { padding-top: calc(var(--sat, 0px) + 12px); padding-bottom: calc(var(--sab, 0px) + 150px); }
+.np-bottom { padding-bottom: calc(var(--sab, 0px) + 14px); }
+.sheet-pad { padding-bottom: calc(var(--sab, 0px) + 28px); }
+.bottom-dock { padding-top: 40px; background: linear-gradient(to top, rgb(10,10,12) 0%, rgba(10,10,12,.985) 46%, rgba(10,10,12,.82) 68%, rgba(10,10,12,.35) 86%, rgba(10,10,12,0) 100%); }
+.hero-glow { background: linear-gradient(to bottom, hsl(from #1f4b8f calc(h + var(--hue, 0)) s l / .6) 0%, hsl(from #1f4b8f calc(h + var(--hue, 0)) s l / .32) 30%, hsl(from #1f4b8f calc(h + var(--hue, 0)) s l / .1) 62%, transparent 100%); }
+.chip { background: rgba(255,255,255,.12); }
+
+/* mini player: a floating dark material bar, small cover, title, two glyphs */
+.apple-mini { background: rgba(36,36,40,.86); -webkit-backdrop-filter: blur(22px) saturate(1.8); backdrop-filter: blur(22px) saturate(1.8);
+  box-shadow: inset 0 0 0 .5px rgba(255,255,255,.1), 0 10px 30px rgba(0,0,0,.5); }
+.mini { transition: transform .32s cubic-bezier(.2,.8,.2,1); }
+@keyframes fade-swap { from { opacity: 0; transform: translateY(4px) } to { opacity: 1; transform: none } }
+.fade-swap { animation: fade-swap .35s cubic-bezier(.2,.8,.2,1) backwards; }
+@keyframes art-fade { from { opacity: 0 } to { opacity: 1 } }
+.art-fade { animation: art-fade .35s ease backwards; }
+
+/* Now Playing */
+.art-stage { transition: transform .6s cubic-bezier(.2,.9,.25,1.1), opacity .35s, filter .35s; box-shadow: 0 30px 70px rgba(0,0,0,.6); border-radius: 14px; }
+.art-stage.art-paused { transform: scale(.82); box-shadow: 0 14px 34px rgba(0,0,0,.45); }
+.art-stage.art-pending { opacity: .55; filter: saturate(.6); }
+.circle-btn { background: rgba(255,255,255,.12); }
+.tool svg { width: 21px; height: 21px; }
+.scrub { padding: 10px 0; touch-action: none; cursor: pointer; }
+.scrub-track { height: 5px; border-radius: 3px; background: rgba(255,255,255,.2); overflow: hidden; transition: height .2s cubic-bezier(.2,.8,.2,1); }
+.scrub-fill { height: 100%; background: rgba(255,255,255,.75); transition: background-color .2s; }
+.scrub-active .scrub-track { height: 11px; border-radius: 6px; }
+.scrub-active .scrub-fill { background: #fff; }
+/* lists inside Now Playing fade out at their edges (no cut-off lines) */
+.pane-fade { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 26px, #000 calc(100% - 44px), transparent 100%); mask-image: linear-gradient(to bottom, transparent 0, #000 26px, #000 calc(100% - 44px), transparent 100%); }
+.np-lyrics .lyric-fade { -webkit-mask-image: none; mask-image: none; padding-top: 24px; padding-bottom: 60px; }
+.np-lyrics aside > button { display: none; }                       /* no sync / video pills in the phone's lyrics */
+.np-lyrics p { font-size: 26px !important; line-height: 1.22 !important; letter-spacing: -.01em; }
+.np-lyrics .flex.flex-col.gap-2 { gap: 18px; }

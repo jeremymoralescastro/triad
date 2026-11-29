@@ -3,6 +3,8 @@ import { CH, type Command, type LikeStatus, type QueueItem } from '@shared/types
 import { applyEq, applyFx } from './eq'
 
 const video = () => document.querySelector<HTMLVideoElement>('video')
+/** set by the Android app's engine script: phones load slower, so some checks wait longer and trust the player more */
+const ANDROID = !!(window as unknown as { __triadAndroid?: boolean }).__triadAndroid
 const click = (sel: string) => document.querySelector<HTMLElement>(sel)?.click()
 
 /** like/unlike goes through YouTube Music's own API (api.ts fills this in) instead of poking at the page's heart button, which is easy for the site to change */
@@ -48,21 +50,26 @@ function fullLoad(path: string, videoId?: string) {
  * looks off we fall back to the full page load, so the worst case is the old behaviour.
  */
 const inMain = <T,>(code: string) => webFrame.executeJavaScript(code) as Promise<T>
-async function fastLoad(path: string, videoId: string): Promise<boolean> {
+async function fastLoad(path: string, videoId: string): Promise<boolean | 'slow'> {
   if (location.pathname !== '/watch') return false
   const started = await inMain<boolean>(`(() => { const p = document.querySelector('#movie_player'); if (!p || !p.loadVideoById) return false; p.loadVideoById(${JSON.stringify(videoId)}); return true })()`).catch(() => false)
   if (!started) return false
   try { history.replaceState(null, '', path) } catch { /* the check below decides */ }
   const t0 = Date.now()
-  while (Date.now() - t0 < 3500) {
-    await new Promise((r) => setTimeout(r, 120))
+  let switched = false
+  while (Date.now() - t0 < (ANDROID ? 9000 : 3500)) {
+    await new Promise((r) => setTimeout(r, ANDROID ? 250 : 120))
     const d = await inMain<{ id: string; title: string } | null>(`(() => { const p = document.querySelector('#movie_player'); const d = p && p.getVideoData && p.getVideoData(); return d ? { id: d.video_id, title: d.title } : null })()`).catch(() => null)
     const v = video()
-    if (d && d.id === videoId && v && !v.paused && v.currentTime > 0 && navigator.mediaSession.metadata?.title === d.title) {
+    if (d && d.id === videoId) switched = true
+    // on a phone the song info can follow a moment later: playing the right video is enough
+    if (d && d.id === videoId && v && !v.paused && v.currentTime > 0 && (ANDROID || (navigator.mediaSession?.metadata?.title ?? d.title) === d.title)) {
       log(`fast switch → ${videoId} in ${Date.now() - t0}ms`)
       return true
     }
   }
+  // Android: the player has the right song and is just slow to buffer: reloading would only start it over from 0:00
+  if (ANDROID && switched) { log('fast switch slow to start; keeping it'); return 'slow' }   // the autoplay check starts it once it's ready
   log('fast switch did not confirm; falling back to a full load')
   return false
 }
@@ -70,7 +77,7 @@ async function fastLoad(path: string, videoId: string): Promise<boolean> {
 function goWatch(path: string, videoId?: string) {
   if (!videoId) return fullLoad(path)
   sessionStorage.setItem(AUTOPLAY_KEY, String(Date.now()))
-  void fastLoad(path, videoId).then((ok) => { if (ok) clearAutoplay(); else fullLoad(path, videoId) }, () => fullLoad(path, videoId))
+  void fastLoad(path, videoId).then((ok) => { if (ok === true) clearAutoplay(); else if (!ok) fullLoad(path, videoId) }, () => fullLoad(path, videoId))
 }
 
 /** Called every tick on the new page: confirm playback began, else retry once with a plain /watch?v= link. */
@@ -80,7 +87,7 @@ export function checkPending(v: HTMLVideoElement | null) {
   const p = JSON.parse(raw) as Pending
   const cur = new URL(location.href).searchParams.get('v')
   if (v && !v.paused && v.currentTime > 0 && cur === p.videoId) { sessionStorage.removeItem(PENDING_KEY); log(`playing ${cur}`); return }
-  if (Date.now() - p.at < 7000) return
+  if (Date.now() - p.at < (ANDROID ? 15_000 : 7000)) return
   sessionStorage.removeItem(PENDING_KEY)
   if (p.hadList && !p.retried) {
     log('not playing after 7s; retrying without list=')
@@ -138,6 +145,36 @@ async function shuffleNext(listOverride?: string): Promise<void> {
   goWatch(`/watch?v=${encodeURIComponent(pick)}&list=${encodeURIComponent(list)}`, pick)
 }
 
+/* ---- what you actually heard, in order: with shuffle on, Previous goes back to the last song you listened to ---- */
+type Heard = { videoId: string; list: string | null }
+const HIST_KEY = 'ytmd:hist', HIST_CUR = 'ytmd:histCur', HIST_BACK = 'ytmd:histBack'
+function trackHistory() {
+  const id = curVideoId()
+  if (!id) return
+  const cur = readJson<Heard | null>(HIST_CUR, null)
+  if (cur?.videoId === id) return
+  if (cur && sessionStorage.getItem(HIST_BACK) !== '1') {                 // moving on (not going back): remember the one we left
+    const h = readJson<Heard[]>(HIST_KEY, [])
+    if (h[h.length - 1]?.videoId !== cur.videoId) h.push(cur)
+    sessionStorage.setItem(HIST_KEY, JSON.stringify(h.slice(-60)))
+  }
+  sessionStorage.removeItem(HIST_BACK)
+  sessionStorage.setItem(HIST_CUR, JSON.stringify({ videoId: id, list: curList() } satisfies Heard))
+}
+function previousFromHistory(v: HTMLVideoElement | null): boolean {
+  if (v && v.currentTime > 3) { void seekSmooth(v, 0); return true }    // a few seconds in: back to the start of this song
+  const h = readJson<Heard[]>(HIST_KEY, [])
+  const last = h.pop()
+  if (!last) return false
+  sessionStorage.setItem(HIST_KEY, JSON.stringify(h))
+  sessionStorage.setItem(HIST_BACK, '1')
+  const q = new URLSearchParams({ v: last.videoId })
+  if (last.list) q.set('list', last.list)
+  log(`previous (history) → ${last.videoId}`)
+  goWatch(`/watch?${q}`, last.videoId)
+  return true
+}
+
 /* ---- your queue ("Play next" / "Add to queue"): takes priority over shuffle and YouTube's own order ---- */
 const readQueue = (): QueueItem[] => readJson<QueueItem[]>('ytmd:uq', [])
 const writeQueue = (q: QueueItem[]) => sessionStorage.setItem('ytmd:uq', JSON.stringify(q))
@@ -156,6 +193,7 @@ let endedAt = 0
 let endFiredFor = ''
 /** Called every state tick: keeps loop/shuffle/repeat-all behaving. */
 export function modeTick(v: HTMLVideoElement | null) {
+  trackHistory()
   if (!v) return
   const wantLoop = modes.repeat === 'ONE'
   if (v.loop !== wantLoop) v.loop = wantLoop
@@ -272,7 +310,9 @@ export async function runCommand(cmd: Command) {
     case 'next':
       if (playFromQueue()) return
       return modes.shuffle ? void (await shuffleNext()) : click('ytmusic-player-bar .next-button')
-    case 'previous': return click('ytmusic-player-bar .previous-button')
+    case 'previous':
+      if (modes.shuffle && previousFromHistory(v)) return         // shuffled: YouTube's own Previous would pick by playlist order
+      return click('ytmusic-player-bar .previous-button')
     case 'seek':
       if (v) void seekSmooth(v, cmd.seconds)
       return

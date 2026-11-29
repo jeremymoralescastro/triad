@@ -88,7 +88,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
   const updBusy = upd?.state === 'checking' || upd?.state === 'downloading'
 
   const ALL_TABS = [['appearance', 'Appearance'], ['equalizer', 'Equalizer'], ['playback', 'Playback'], ['discord', 'Discord'], ['ai', 'AI'], ['system', 'System']] as const
-  const TABS = isAndroid ? ALL_TABS.filter(([k]) => k !== 'discord') : ALL_TABS          // no Discord app on the phone
+  const TABS = isAndroid && !main?.discordAvailable ? ALL_TABS.filter(([k]) => k !== 'discord') : ALL_TABS     // phone builds without Discord's SDK: no Discord tab
   const [tab, setTab] = useState<(typeof ALL_TABS)[number][0]>('appearance')
   const tabEls = useRef<Record<string, HTMLButtonElement | null>>({})
   const [pill, setPill] = useState<{ left: number; width: number } | null>(null)
@@ -205,7 +205,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
         </Section>)}
 
         {tab === 'discord' && (<Section title="Discord">
-          <Row title="Show what I'm listening to" hint="Displays “Listening to …” on your Discord profile while music plays. Only while Discord is open.">
+          <Row title="Show what I'm listening to" hint={isAndroid ? 'Displays “Listening to …” on your Discord profile while music plays. Needs the Discord app installed and signed in on this phone.' : 'Displays “Listening to …” on your Discord profile while music plays. Only while Discord is open.'}>
             <Switch label="Discord listening status" on={main?.discord ?? false} onChange={(v) => setMainValue({ discord: v })} />
           </Row>
           {!main?.discordBuiltIn && <div className="py-3">

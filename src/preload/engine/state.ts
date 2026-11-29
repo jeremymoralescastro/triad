@@ -36,7 +36,7 @@ let wasAd = false
 
 function snapshot(): Partial<PlayerState> {
   const v = video()
-  const md = navigator.mediaSession.metadata
+  const md = navigator.mediaSession?.metadata
   housekeeping(v)
   modeTick(v)
   if (v) { enforceVolume(v); enforceSpeed(v) }
@@ -46,7 +46,8 @@ function snapshot(): Partial<PlayerState> {
   if (wasAd && !adActive && v) { v.muted = false; v.playbackRate = 1 }
   wasAd = adActive
 
-  const artwork = md?.artwork?.length ? md.artwork[md.artwork.length - 1].src : null
+  const artwork = md?.artwork?.length ? md.artwork[md.artwork.length - 1].src
+    : document.querySelector<HTMLImageElement>('ytmusic-player-bar img.image, ytmusic-player-bar .thumbnail img')?.src || null
   const byline = txt('ytmusic-player-bar .byline')
   return {
     videoId: new URL(location.href).searchParams.get('v'),

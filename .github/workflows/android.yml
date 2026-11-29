@@ -55,6 +55,18 @@ jobs:
             echo "::warning::No TRIAD_KEYSTORE_B64 secret: the APK is signed with a throwaway debug key, so installing the next version will need an uninstall first."
           fi
 
+      - name: Discord SDK (stored encrypted in the repo; unlocked with a repository secret)
+        env:
+          KEY: ${{ secrets.TRIAD_DISCORD_KEY }}
+        run: |
+          if [ -n "$KEY" ] && [ -f android/discord/discord_partner_sdk.aar.enc ]; then
+            mkdir -p android/app/libs
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in android/discord/discord_partner_sdk.aar.enc -out android/app/libs/discord_partner_sdk.aar -pass env:KEY
+            echo "Discord status: included"
+          else
+            echo "::notice::No TRIAD_DISCORD_KEY secret (or no encrypted SDK): building without Discord status."
+          fi
+
       - name: Build APK
         working-directory: android
         env:

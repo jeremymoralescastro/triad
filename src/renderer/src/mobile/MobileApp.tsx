@@ -1,20 +1,22 @@
-import { useEffect, useRef, useState, type MouseEvent as RMouseEvent } from 'react'
-import { ArrowLeft, ChevronDown, Disc3, Ellipsis, Heart, House, Library, ListMusic, Mic2, Pause, Play, Repeat, Repeat1, Search as SearchIcon, Settings as Gear, Shuffle, SkipBack, SkipForward } from 'lucide-react'
-import type { Item, LoginStatus } from '@shared/types'
-import { usePlayer } from '@/lib/store'
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as RMouseEvent, type ReactNode, type TouchEvent as RTouchEvent } from 'react'
+import { ArrowLeft, Disc3, Ellipsis, Heart, House, Library, ListMusic, MessageSquareQuote, Pause, Play, Repeat, Repeat1, Search as SearchIcon, Settings as Gear, Shuffle, SkipBack, SkipForward, X } from 'lucide-react'
+import { create } from 'zustand'
+import type { Item, LoginStatus, QueueItem } from '@shared/types'
+import { fmt, usePlayer } from '@/lib/store'
 import { useRpc } from '@/lib/useRpc'
 import { openAlbum, openArtist, openSongMenu, openTarget, toast, type View } from '@/lib/view'
 import { cleanTitle } from '@/lib/title'
 import { Wallpaper } from '@/components/Wallpaper'
-import { Thumb } from '@/components/Thumb'
+import { Thumb, fixUrl } from '@/components/Thumb'
+import { hiRes } from '@/lib/art'
 import { SearchBox } from '@/components/SearchBox'
 import { PartyButton } from '@/components/PartyButton'
 import { HomeStats } from '@/components/HomeStats'
 import { LibraryPanel } from '@/components/LibraryPanel'
 import { LyricsPanel } from '@/components/LyricsPanel'
-import { QueuePanel } from '@/components/QueueBar'
+import { useUpcoming } from '@/components/QueueBar'
 import { PlaybackMenu } from '@/components/PlaybackMenu'
-import { ScrubBar, useLiveTime } from '@/components/ScrubBar'
+import { seekTo, useLiveTime } from '@/components/ScrubBar'
 import { SettingsDialog } from '@/components/SettingsDialog'
 import { SongMenuHost } from '@/components/SongMenu'
 import { ShelfView } from '@/views/ShelfView'
@@ -23,8 +25,31 @@ import { PlaylistView } from '@/views/PlaylistView'
 import { ErrorBoundary } from './ErrorBoundary'
 
 type Tab = 'home' | 'search' | 'library'
+type Pane = 'song' | 'lyrics' | 'queue'
+const cmd = (c: Parameters<typeof window.ytm.command>[0]) => window.ytm.command(c)
+const greeting = () => {
+  const h = new Date().getHours()
+  return h < 5 ? 'Still up?' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'
+}
 
-/** Screens that the Android back button should close, newest last (Now Playing, queue, settings, sign-in). */
+/** the last skip: which way it went (artwork slides in from that side) and which song it left (until the next one shows up) */
+const useSkip = create<{ dir: 'next' | 'prev'; from: string | null; at: number }>(() => ({ dir: 'next', from: null, at: 0 }))
+window.ytm.onCommand?.((c) => {
+  if (c.type !== 'next' && c.type !== 'previous' && c.type !== 'playTrack') return
+  const cur = usePlayer.getState().videoId
+  useSkip.setState({ dir: c.type === 'previous' ? 'prev' : 'next', from: c.type === 'playTrack' && c.videoId === cur ? null : cur, at: Date.now() })
+})
+/** true while a skip is on its way and the screen still shows the song it left */
+function useSkipPending() {
+  const vid = usePlayer((s) => s.videoId)
+  const { from, at } = useSkip()
+  const [, tick] = useState(0)
+  const pending = !!from && from === vid && Date.now() - at < 8000
+  useEffect(() => { if (pending) { const t = setTimeout(() => tick((n) => n + 1), 8000 - (Date.now() - at)); return () => clearTimeout(t) } }, [pending, at])
+  return pending
+}
+
+/** Screens that the Android back button should close, newest last (Now Playing, settings, sign-in). */
 const backHandlers: (() => void)[] = []
 function useBack(active: boolean, close: () => void) {
   useEffect(() => {
@@ -35,33 +60,44 @@ function useBack(active: boolean, close: () => void) {
   }, [active])                                                    // eslint-disable-line react-hooks/exhaustive-deps
 }
 /** small pop-ups from the shared desktop components (song menu, party, speed & effects, account): they close on a tap outside */
-const POPUP = '.menu-pop:not([aria-label="Settings"]):not([aria-label="Queue"]):not([aria-label="Sign in"])'
-const cmd = (c: Parameters<typeof window.ytm.command>[0]) => window.ytm.command(c)
-const greeting = () => {
-  const h = new Date().getHours()
-  return h < 5 ? 'Still up?' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'
+const POPUP = '.menu-pop:not([aria-label="Settings"]):not([aria-label="Sign in"])'
+
+/** wide screens (an unfolded Fold, tablets, landscape): library beside the content, Now Playing in two columns */
+function useWide() {
+  const q = '(min-width: 720px)'
+  const [wide, setWide] = useState(() => matchMedia(q).matches)
+  useEffect(() => { const m = matchMedia(q); const f = () => setWide(m.matches); m.addEventListener('change', f); return () => m.removeEventListener('change', f) }, [])
+  return wide
 }
 
 /**
- * Triad on a phone: the desktop views (home, search, artist, playlist, library, lyrics, queue, settings) in a one-column layout,
+ * Triad on a phone: the desktop views (home, search, artist, playlist, library, lyrics, queue, settings) in a touch layout,
  * with tabs at the bottom, a mini player above them, and a full-screen Now Playing sheet.
  */
 export function MobileApp() {
+  const wide = useWide()
   const [tab, setTab] = useState<Tab>('home')
   const [stack, setStack] = useState<View[]>([])                 // artist / album / playlist pages opened on top of the tab
   const [query, setQuery] = useState('')
   const [submitted, setSubmitted] = useState('')
-  const [sheet, setSheet] = useState(false)                       // Now Playing
+  const [sheet, setSheet] = useState<Pane | null>(null)          // Now Playing (and which part of it)
   const [settings, setSettings] = useState(false)
+  const motion = useRef<'push' | 'pop' | 'tab'>('tab')            // how the next page change animates
   const notice = usePlayer((s) => s.notice)
   useEffect(() => { if (notice) toast(notice.slice(notice.indexOf('|') + 1)) }, [notice])
   const scroller = useRef<HTMLDivElement>(null)
+  const [scrolled, setScrolled] = useState(false)
 
   const top = stack[stack.length - 1]
-  const push = (v: View) => { setStack((s) => [...s, v]); setSheet(false) }
+  const push = (v: View) => { motion.current = 'push'; setStack((s) => [...s, v]); setSheet(null) }
+  const pop = () => { motion.current = 'pop'; setStack((s) => s.slice(0, -1)) }
   const open = (it: Item) => { const v = openTarget(it); if (v) push(v) }
-  const goTab = (t: Tab) => { setStack([]); setTab(t); if (t === tab) scroller.current?.scrollTo({ top: 0, behavior: 'smooth' }) }
-  useEffect(() => { scroller.current?.scrollTo({ top: 0 }) }, [top, tab])
+  const goTab = (t: Tab) => {
+    if (t === tab && !stack.length) { scroller.current?.scrollTo({ top: 0, behavior: 'smooth' }); return }
+    motion.current = 'tab'; setStack([]); setTab(t)
+  }
+  useLayoutEffect(() => { scroller.current?.scrollTo({ top: 0 }); setScrolled(false) }, [top, tab])
+  useEffect(() => { if (wide && tab === 'library') setTab('home') }, [wide, tab])
 
   // open an artist / album from anywhere (song menu, player, lyrics …)
   useEffect(() => {
@@ -84,7 +120,7 @@ export function MobileApp() {
   }, [])
 
   // Android's back button: close what's on top, go back a page, then to Home; only after that does the app go to the background
-  useBack(sheet, () => setSheet(false))
+  useBack(sheet !== null, () => setSheet(null))
   useBack(settings, () => setSettings(false))
   const backState = useRef({ stack, tab })
   backState.current = { stack, tab }
@@ -93,8 +129,8 @@ export function MobileApp() {
       const s = backState.current
       if (document.querySelector(POPUP)) { document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); return true }
       if (backHandlers.length) { backHandlers[backHandlers.length - 1](); return true }
-      if (s.stack.length) { setStack((st) => st.slice(0, -1)); return true }
-      if (s.tab !== 'home') { setTab('home'); return true }
+      if (s.stack.length) { motion.current = 'pop'; setStack((st) => st.slice(0, -1)); return true }
+      if (s.tab !== 'home') { motion.current = 'tab'; setTab('home'); return true }
       return false
     }
     return () => { window.__triadBack = undefined }
@@ -102,60 +138,100 @@ export function MobileApp() {
 
   useLongPress()
 
-  const title = top ? '' : tab === 'home' ? greeting() : tab === 'search' ? 'Search' : 'Library'
+  const title = tab === 'home' ? greeting() : tab === 'search' ? 'Search' : 'Library'
+  const pageKey = top ? `${stack.length}:${top.name}:${top.name === 'artist' ? top.browseId ?? top.artistName : top.browseId}` : `tab:${tab}`
+  const tabs = (wide ? [['home', 'Home', House], ['search', 'Search', SearchIcon]] : [['home', 'Home', House], ['search', 'Search', SearchIcon], ['library', 'Library', Library]]) as [Tab, string, typeof House][]
+
+  // keep "what plays next" loaded (and its artwork downloaded), so pressing Next shows the next song instantly
+  const { next } = useUpcoming()
+  useEffect(() => { if (next?.thumbnail) for (const px of [160, 1080]) { const i = new Image(); i.referrerPolicy = 'no-referrer'; i.src = hiRes(next.thumbnail, px) } }, [next?.thumbnail])
+  useEffect(() => {                                              // and its lyrics, so they're there the moment it starts
+    if (!next?.title) return
+    const t = setTimeout(() => { window.ytm.lyrics({ title: next.title, artist: next.artist }).catch(() => {}) }, 2500)
+    return () => clearTimeout(t)
+  }, [next?.videoId])
 
   return (
-    <div className="relative flex h-full flex-col">
+    <div className="relative h-full overflow-hidden">
       <Wallpaper />
-      <header className="relative z-10 flex h-14 shrink-0 items-center gap-2 px-3">
-        {top ? (
-          <button onClick={() => setStack((s) => s.slice(0, -1))} aria-label="Back"
-            className="glass grid size-10 shrink-0 place-items-center rounded-full text-white/90"><ArrowLeft size={20} /></button>
-        ) : <h1 className="truncate text-[24px] font-bold tracking-tight">{title}</h1>}
-        <div className="ml-auto flex shrink-0 items-center gap-2">
-          <PartyButton />
-          <MobileAccount onSettings={() => setSettings(true)} />
+
+      <div className="absolute inset-0 flex safe-x">
+        {wide && (
+          <aside className="relative z-10 flex w-[320px] shrink-0 flex-col aside-pad pl-2">
+            <ErrorBoundary><LibraryPanel view={top ?? { name: 'home' }} go={(v) => { setStack([v]); motion.current = 'push' }} wide /></ErrorBoundary>
+          </aside>
+        )}
+
+        <div className="relative min-w-0 flex-1">
+          <main className="absolute inset-0">
+            {!top && tab === 'library' ? (
+              <div key={pageKey} className="pg-tab lib-pad h-full px-2"><ErrorBoundary><LibraryPanel view={{ name: 'home' }} go={push} wide /></ErrorBoundary></div>
+            ) : (
+              <div ref={scroller} onScroll={(e) => { const y = (e.currentTarget as HTMLDivElement).scrollTop > 8; if (y !== scrolled) setScrolled(y) }} className="scroll-area h-full overflow-y-auto overflow-x-hidden">
+                <div key={pageKey} className={`page-pad relative px-4 ${motion.current === 'push' ? 'pg-push' : motion.current === 'pop' ? 'pg-pop' : 'pg-tab'}`}>
+                  {top && (top.name === 'playlist' || top.name === 'artist') &&
+                    <div aria-hidden className="hero-glow pointer-events-none absolute inset-x-0 top-0 h-[520px]" />}
+                  <div className="relative">
+                    <ErrorBoundary key={pageKey}>
+                      {top?.name === 'artist' && <ArtistView browseId={top.browseId} name={top.artistName} onOpen={open} />}
+                      {top?.name === 'playlist' && <PlaylistView view={top} onOpen={open} />}
+                      {!top && tab === 'home' && (<><HomeStats /><ShelfView method="home" args={undefined} onOpen={open} /></>)}
+                      {!top && tab === 'search' && (<>
+                        <div className="relative z-20 mb-5"><SearchBox query={query} setQuery={setQuery} onSubmit={(q) => setSubmitted(q)} /></div>
+                        {submitted
+                          ? <ShelfView key={submitted} method="search" args={{ query: submitted }} onOpen={open} empty={`No results for “${submitted}”.`} />
+                          : <SearchHint />}
+                      </>)}
+                    </ErrorBoundary>
+                  </div>
+                </div>
+              </div>
+            )}
+          </main>
+
+          <header className={`top-bar safe-top pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center gap-2 px-4 pb-3 ${scrolled || (!top && tab === 'library') ? 'top-bar-on' : ''}`}>
+            <div className="pointer-events-auto flex min-w-0 flex-1 items-center gap-2">
+              {top ? (
+                <button onClick={pop} aria-label="Back" className="chip tap grid size-10 shrink-0 place-items-center rounded-full text-white"><ArrowLeft size={20} /></button>
+              ) : <h1 key={title} className="title-in truncate text-[30px] font-extrabold tracking-tight">{title}</h1>}
+              <div className="ml-auto flex shrink-0 items-center gap-2">
+                <PartyButton />
+                <MobileAccount onSettings={() => setSettings(true)} />
+              </div>
+            </div>
+          </header>
         </div>
-      </header>
+      </div>
 
-      <main className="relative min-h-0 flex-1">
-        {!top && tab === 'library' ? (
-          <div className="h-full px-2 pb-2"><ErrorBoundary><LibraryPanel view={{ name: 'home' }} go={push} wide /></ErrorBoundary></div>
-        ) : (<>
-          {top && (top.name === 'playlist' || top.name === 'artist') &&
-            <div aria-hidden className="hdr-glow pointer-events-none absolute inset-x-0 top-0 h-[360px] bg-gradient-to-b from-brand/55 via-brand/20 to-transparent" />}
-          <div ref={scroller} className="relative h-full overflow-y-auto px-3 pb-6 pt-1">
-            <ErrorBoundary key={`${tab}|${stack.length}`}>
-            {top?.name === 'artist' && <ArtistView key={top.browseId ?? top.artistName} browseId={top.browseId} name={top.artistName} onOpen={open} />}
-            {top?.name === 'playlist' && <PlaylistView key={top.browseId} view={top} onOpen={open} />}
-            {!top && tab === 'home' && (<><HomeStats /><ShelfView method="home" args={undefined} onOpen={open} /></>)}
-            {!top && tab === 'search' && (<>
-              <div className="relative z-20 mb-4"><SearchBox query={query} setQuery={setQuery} onSubmit={(q) => setSubmitted(q)} /></div>
-              {submitted
-                ? <ShelfView key={submitted} method="search" args={{ query: submitted }} onOpen={open} empty={`No results for “${submitted}”.`} />
-                : <p className="text-mute">Search songs, artists, albums and playlists.</p>}
-            </>)}
-            </ErrorBoundary>
+      <div className="bottom-dock pointer-events-none absolute inset-x-0 bottom-0 z-30">
+        <div className="pointer-events-auto"><MiniPlayer onOpen={(p) => setSheet(p)} /></div>
+        <nav className="pointer-events-auto safe-bottom safe-x" aria-label="Sections">
+          <div className="grid h-[54px]" style={{ gridTemplateColumns: `repeat(${tabs.length}, 1fr)` }}>
+            {tabs.map(([k, label, Icon]) => {
+              const on = tab === k && !top
+              return (
+                <button key={k} onClick={() => goTab(k)} aria-current={on ? 'page' : undefined}
+                  className={`flex flex-col items-center justify-center gap-1 text-[10.5px] font-semibold tracking-wide transition-colors duration-200 ${tab === k ? 'text-accent' : 'text-white/45'}`}>
+                  <Icon size={24} strokeWidth={tab === k ? 2.3 : 1.9} />{label}
+                </button>
+              )
+            })}
           </div>
-        </>)}
-      </main>
+        </nav>
+      </div>
 
-      <MiniPlayer onOpen={() => setSheet(true)} />
-      <nav className="relative z-10 grid h-16 shrink-0 grid-cols-3 px-2 pb-1" aria-label="Sections">
-        {([['home', 'Home', House], ['search', 'Search', SearchIcon], ['library', 'Library', Library]] as const).map(([k, label, Icon]) => {
-          const on = tab === k && !top
-          return (
-            <button key={k} onClick={() => goTab(k)} aria-current={on ? 'page' : undefined}
-              className={`flex flex-col items-center justify-center gap-0.5 text-[11.5px] font-semibold transition-colors ${on ? 'text-white' : 'text-white/55'}`}>
-              <Icon size={22} className={on ? 'text-accent' : ''} />{label}
-            </button>
-          )
-        })}
-      </nav>
-
-      {sheet && <NowPlaying onClose={() => setSheet(false)} />}
+      {sheet && <NowPlaying pane={sheet} setPane={(p) => setSheet(p)} onClose={() => setSheet(null)} wide={wide} />}
       {settings && <SettingsDialog onClose={() => setSettings(false)} />}
       <SongMenuHost />
+    </div>
+  )
+}
+
+function SearchHint() {
+  return (
+    <div className="pg-tab mt-10 flex flex-col items-center gap-3 text-center text-white/55">
+      <SearchIcon size={40} className="text-white/25" />
+      <p className="max-w-[260px] text-[14px] leading-snug">Search songs, artists, albums and playlists on YouTube Music.</p>
     </div>
   )
 }
@@ -180,9 +256,10 @@ function useLongPress() {
       timer = setTimeout(() => {
         if (!start || Date.now() - nativeAt < 800) return          // Android already sent one
         swallow = true
+        try { navigator.vibrate?.(12) } catch { /* ignore */ }
         target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: start.x, clientY: start.y }))
         start = null
-      }, 550)
+      }, 500)
     }
     const move = (e: TouchEvent) => { const t = e.touches[0]; if (start && t && Math.hypot(t.clientX - start.x, t.clientY - start.y) > 10) cancel() }
     const native = (e: Event) => { if (e.isTrusted) { nativeAt = Date.now(); swallow = true } }
@@ -207,101 +284,288 @@ function useLongPress() {
   }, [])
 }
 
+/** A drag on an element: follows the finger, and reports how far / how fast it went when let go. */
+function useDrag(onEnd: (dx: number, dy: number, vx: number, vy: number) => void, onMove?: (dx: number, dy: number) => void) {
+  const s = useRef<{ x: number; y: number; t: number } | null>(null)
+  return {
+    onTouchStart: (e: RTouchEvent) => { const t = e.touches[0]; s.current = { x: t.clientX, y: t.clientY, t: Date.now() } },
+    onTouchMove: (e: RTouchEvent) => { const t = e.touches[0]; if (s.current) onMove?.(t.clientX - s.current.x, t.clientY - s.current.y) },
+    onTouchEnd: (e: RTouchEvent) => {
+      const st = s.current; s.current = null
+      if (!st) return
+      const t = e.changedTouches[0], dt = Math.max(1, Date.now() - st.t)
+      onEnd(t.clientX - st.x, t.clientY - st.y, (t.clientX - st.x) / dt, (t.clientY - st.y) / dt)
+    }
+  }
+}
+
+/* ---------------------------------------------------------------- artwork ---------------------------------------------------------------- */
+/**
+ * Cover art that never blinks: the next picture is downloaded first and only then shown, cross-fading over the old one
+ * (sliding in from the side of the skip when the song changed).
+ */
+function Art({ src, videoId, px, radius, className = '' }: { src: string | null; videoId: string | null; px: number; radius: number; className?: string }) {
+  const [layers, setLayers] = useState<{ url: string; vid: string | null; anim: string; id: number }[]>([])
+  const n = useRef(0)
+  useEffect(() => {
+    if (!src) return
+    let live = true
+    const show = (url: string) => setLayers((l) => {
+      const last = l[l.length - 1]
+      if (last?.url === url) return l
+      const changed = !!last && last.vid !== videoId
+      const { dir } = useSkip.getState()
+      const anim = !last ? 'art-fade' : changed ? (dir === 'prev' ? 'slide-prev' : 'slide-next') : 'art-fade'
+      return [...l.slice(-1), { url, vid: videoId, anim, id: ++n.current }]
+    })
+    const load = (url: string, fallback?: string) => {
+      const img = new Image()
+      img.referrerPolicy = 'no-referrer'
+      img.onload = () => { if (live) show(url) }
+      img.onerror = () => { if (live && fallback) load(fallback) }
+      img.src = url
+    }
+    const big = fixUrl(hiRes(src, px)), plain = fixUrl(src)
+    load(big, big !== plain ? plain : undefined)
+    return () => { live = false }
+  }, [src, videoId, px])
+  return (
+    <div className={`relative overflow-hidden bg-white/[.06] ${className}`} style={{ borderRadius: radius }}>
+      {layers.map((l, i) => (
+        <img key={l.id} src={l.url} alt="" draggable={false} referrerPolicy="no-referrer"
+          className={`absolute inset-0 size-full object-cover ${i === layers.length - 1 ? l.anim : ''}`} />
+      ))}
+    </div>
+  )
+}
+
 /* ---------------------------------------------------------------- mini player ---------------------------------------------------------------- */
-function MiniPlayer({ onOpen }: { onOpen: () => void }) {
+function MiniPlayer({ onOpen }: { onOpen: (pane: Pane) => void }) {
   const s = usePlayer()
-  const live = useLiveTime()
+  const pending = useSkipPending()
+  const [dx, setDx] = useState(0)
+  const drag = useDrag((x, y, vx) => {
+    setDx(0)
+    if (Math.abs(x) > 70 || Math.abs(vx) > 0.6) cmd({ type: x < 0 ? 'next' : 'previous' })     // swipe sideways: next / previous
+    else if (y < -40) onOpen('song')                                                          // swipe up: Now Playing
+  }, (x, y) => { if (Math.abs(x) > Math.abs(y)) setDx(Math.max(-80, Math.min(80, x))) })
   if (!s.videoId && !s.title) return null
-  const liked = s.likeStatus === 'LIKE'
-  const pct = s.duration ? Math.min(100, (live / s.duration) * 100) : 0
   const stop = (f: () => void) => (e: { stopPropagation(): void }) => { e.stopPropagation(); f() }
   return (
-    <div role="button" tabIndex={0} onClick={onOpen} aria-label="Open Now Playing"
-      className="glass relative z-10 mx-2 mb-1 flex h-16 shrink-0 items-center gap-3 overflow-hidden rounded-2xl pl-2 pr-1">
-      <span className="size-12 shrink-0 overflow-hidden rounded-xl bg-hover"><Thumb src={s.artwork} /></span>
-      <span key={s.videoId ?? 'none'} className="now-in min-w-0 flex-1">
-        <span className="block truncate text-[14.5px] font-semibold">{s.adActive ? 'Skipping an ad…' : cleanTitle(s.title, s.artist) || 'Nothing playing'}</span>
-        <span className="block truncate text-[12.5px] text-mute">{s.artist}</span>
-      </span>
-      <button onClick={stop(() => cmd({ type: 'like' }))} aria-label="Like" aria-pressed={liked}
-        className={`grid size-10 shrink-0 place-items-center rounded-full ${liked ? 'text-accent' : 'text-white/70'}`}><Heart size={20} fill={liked ? 'currentColor' : 'none'} /></button>
-      <button onClick={stop(() => cmd({ type: 'togglePlay' }))} aria-label={s.paused ? 'Play' : 'Pause'}
-        className="grid size-11 shrink-0 place-items-center rounded-full text-white">{s.paused ? <Play size={24} fill="currentColor" /> : <Pause size={24} fill="currentColor" />}</button>
-      <button onClick={stop(() => cmd({ type: 'next' }))} aria-label="Next"
-        className="grid size-10 shrink-0 place-items-center rounded-full text-white/90"><SkipForward size={21} fill="currentColor" /></button>
-      <span aria-hidden className="absolute inset-x-3 bottom-0 h-[2px] rounded-full bg-white/10">
-        <span className="block h-full rounded-full bg-accent" style={{ width: `${pct}%` }} />
-      </span>
+    <div className="mini-in px-3 pb-1.5 safe-x">
+      <div role="button" tabIndex={0} onClick={() => onOpen('song')} aria-label="Open Now Playing" {...drag}
+        style={{ transform: dx ? `translateX(${dx}px)` : undefined, transition: dx ? 'none' : undefined }}
+        className="mini apple-mini relative flex h-[60px] items-center gap-3 rounded-[18px] pl-2 pr-1.5">
+        <Art src={s.artwork} videoId={s.videoId} px={180} radius={9} className={`size-[44px] shrink-0 transition-opacity duration-300 ${pending ? 'opacity-50' : ''}`} />
+        <span key={s.videoId ?? 'none'} className={`fade-swap min-w-0 flex-1 transition-opacity duration-300 ${pending ? 'opacity-50' : ''}`}>
+          <span className="block truncate text-[15px] font-semibold leading-tight">{cleanTitle(s.title, s.artist) || 'Not playing'}</span>
+          <span className="block truncate text-[13px] leading-tight text-white/55">{s.adActive ? 'Skipping an ad…' : s.artist}</span>
+        </span>
+        <button onClick={stop(() => cmd({ type: 'togglePlay' }))} aria-label={s.paused ? 'Play' : 'Pause'} className="tap grid size-11 shrink-0 place-items-center text-white">
+          <span key={String(s.paused)} className="icon-swap">{s.paused ? <Play size={24} fill="currentColor" strokeWidth={0} /> : <Pause size={24} fill="currentColor" strokeWidth={0} />}</span>
+        </button>
+        <button onClick={stop(() => cmd({ type: 'next' }))} aria-label="Next" className="tap grid size-11 shrink-0 place-items-center text-white"><SkipForward size={26} fill="currentColor" strokeWidth={0} /></button>
+      </div>
     </div>
   )
 }
 
 /* ---------------------------------------------------------------- Now Playing ---------------------------------------------------------------- */
-function NowPlaying({ onClose }: { onClose: () => void }) {
+function NowPlaying({ pane, setPane, onClose, wide }: { pane: Pane; setPane: (p: Pane) => void; onClose: () => void; wide: boolean }) {
   const s = usePlayer()
-  const [pane, setPane] = useState<'art' | 'lyrics'>('art')
-  const [queue, setQueue] = useState(false)
-  useBack(queue, () => setQueue(false))
-  const liked = s.likeStatus === 'LIKE'
-  const RepeatIcon = s.repeat === 'ONE' ? Repeat1 : Repeat
+  const pending = useSkipPending()
+  const [dy, setDy] = useState(0)
+  const [closing, setClosing] = useState(false)
+  const close = () => { if (closing) return; setClosing(true); setTimeout(onClose, 280) }
+  // pull down to close (on the artwork / top bar; in the lyrics and queue lists only from the top bar, so they still scroll)
+  const drag = useDrag((_x, y, _vx, vy) => { if (y > 130 || vy > 0.7) close(); else setDy(0) }, (x, y) => { if (y > 0 && Math.abs(y) > Math.abs(x)) setDy(y) })
   const more = (e: RMouseEvent) => s.videoId && openSongMenu({ videoId: s.videoId, title: s.title, artist: s.artist, album: s.album, albumId: s.albumId, thumbnail: s.artwork ?? undefined }, e)
-  // swipe down on the top half to close
-  const startY = useRef<number | null>(null)
+  const current: Pane = wide && pane === 'song' ? 'lyrics' : pane
+  const toggle = (p: Pane) => setPane(current === p ? (wide ? 'lyrics' : 'song') : p)
+  const liked = s.likeStatus === 'LIKE'
+
+  const titleRow = (
+    <div className="flex items-center gap-3">
+      <div key={s.videoId ?? 'none'} className={`fade-swap min-w-0 flex-1 transition-opacity duration-300 ${pending ? 'opacity-45' : ''}`}>
+        <div className="truncate text-[21px] font-bold leading-tight tracking-tight">{cleanTitle(s.title, s.artist) || 'Not playing'}</div>
+        {s.adActive ? <div className="truncate text-[19px] leading-tight text-white/50">Skipping an ad…</div>
+          : <button onClick={() => { if (s.artist) { openArtist({ name: s.artist }); close() } }} className="block max-w-full truncate text-left text-[19px] leading-tight text-white/55">{s.artist}</button>}
+      </div>
+      <button onClick={() => cmd({ type: 'like' })} aria-label="Like" aria-pressed={liked} className="circle-btn tap grid size-9 shrink-0 place-items-center rounded-full">
+        <Heart key={String(liked)} size={18} fill={liked ? 'currentColor' : 'none'} strokeWidth={2.2} className={liked ? 'heart-pop text-white' : 'text-white/80'} />
+      </button>
+      <button onClick={more} aria-label="More options" className="circle-btn tap grid size-9 shrink-0 place-items-center rounded-full text-white/80"><Ellipsis size={19} strokeWidth={2.4} /></button>
+    </div>
+  )
 
   return (
-    <div role="dialog" aria-label="Now playing" className="np-in fixed inset-0 z-[150] flex flex-col overflow-hidden bg-black"
-      onTouchStart={(e) => { startY.current = e.touches[0].clientY < window.innerHeight * 0.45 ? e.touches[0].clientY : null }}
-      onTouchEnd={(e) => { if (startY.current !== null && e.changedTouches[0].clientY - startY.current > 90) onClose(); startY.current = null }}>
-      <div aria-hidden className="absolute inset-0 opacity-60">
-        <span className="absolute -inset-1/4 block blur-3xl saturate-150"><Thumb src={s.artwork} /></span>
-        <span className="absolute inset-0 bg-gradient-to-b from-black/30 via-black/55 to-black" />
+    <div role="dialog" aria-label="Now playing"
+      className={`np fixed inset-0 z-[150] flex flex-col overflow-hidden bg-black ${closing ? 'np-out' : 'np-in'}`}
+      style={{ transform: dy ? `translateY(${dy}px)` : undefined, transition: dy && !closing ? 'none' : undefined, borderRadius: dy ? 34 : undefined, ['--np-y' as string]: `${dy}px` }}>
+      <ArtWash src={s.artwork} />
+
+      <div className="safe-top relative z-10 flex shrink-0 justify-center pb-2" {...drag}>
+        <button onClick={close} aria-label="Close Now Playing" className="grid h-6 w-24 place-items-center"><span className="block h-[5px] w-10 rounded-full bg-white/35" /></button>
       </div>
 
-      <div className="relative flex h-14 shrink-0 items-center justify-between px-3">
-        <button onClick={onClose} aria-label="Close Now Playing" className="grid size-10 place-items-center rounded-full text-white/90"><ChevronDown size={26} /></button>
-        <span className="text-[12px] font-semibold uppercase tracking-widest text-white/60">Now playing</span>
-        <button onClick={more} aria-label="More options" className="grid size-10 place-items-center rounded-full text-white/90"><Ellipsis size={22} /></button>
-      </div>
-
-      <div className="relative flex min-h-0 flex-1 flex-col px-6">
-        <div className="flex min-h-0 flex-1 items-center justify-center py-3">
-          {pane === 'lyrics'
-            ? <div className="h-full w-full"><ErrorBoundary label="Couldn’t show lyrics."><LyricsPanel embedded /></ErrorBoundary></div>
-            : <div key={s.videoId ?? 'none'} className="now-in aspect-square max-h-full w-full max-w-[420px] overflow-hidden rounded-[28px] bg-hover shadow-[0_30px_60px_rgba(0,0,0,.6)]"><Thumb src={s.artwork} /></div>}
-        </div>
-
-        <div className="flex items-center gap-3 pt-2">
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-[22px] font-bold tracking-tight">{s.adActive ? 'Skipping an ad…' : cleanTitle(s.title, s.artist) || 'Nothing playing'}</div>
-            {s.artist && <button onClick={() => openArtist({ name: s.artist })} className="max-w-full truncate text-[15px] text-white/70">{s.artist}</button>}
+      <div className={`safe-x relative z-10 flex min-h-0 flex-1 ${wide ? 'flex-row gap-10 px-10' : 'flex-col px-7'}`}>
+        {(wide || current === 'song') && (
+          <div className={`flex min-h-0 items-center justify-center ${wide ? 'w-[44%] shrink-0 py-6' : 'flex-1 py-4'}`} {...(wide ? {} : drag)}>
+            <div className={`art-stage aspect-square max-h-full w-full max-w-[470px] ${s.paused ? 'art-paused' : ''} ${pending ? 'art-pending' : ''}`}>
+              <Art src={s.artwork} videoId={s.videoId} px={1080} radius={14} className="size-full" />
+            </div>
           </div>
-          {s.album && <button aria-label="Go to album" onClick={() => openAlbum({ title: s.album, artist: s.artist, browseId: s.albumId || undefined })}
-            className="grid size-10 shrink-0 place-items-center rounded-full text-white/70"><Disc3 size={21} /></button>}
-          <button onClick={() => cmd({ type: 'like' })} aria-label="Like" aria-pressed={liked}
-            className={`grid size-10 shrink-0 place-items-center rounded-full ${liked ? 'text-accent' : 'text-white/70'}`}><Heart size={23} fill={liked ? 'currentColor' : 'none'} /></button>
-        </div>
+        )}
 
-        <div className="np-scrub pt-3"><ScrubBar /></div>
+        <div className={`flex min-h-0 flex-col ${wide ? 'flex-1 py-4' : current === 'song' ? 'shrink-0' : 'flex-1'}`}>
+          {current !== 'song' && (
+            <>
+              {!wide && <div className="flex shrink-0 items-center gap-3 pb-1 pt-1">
+                <Art src={s.artwork} videoId={s.videoId} px={180} radius={8} className="size-14 shrink-0" />
+                <div className="min-w-0 flex-1">{titleRow}</div>
+              </div>}
+              <div key={current} className="pane-in pane-fade relative min-h-0 flex-1">
+                {current === 'lyrics'
+                  ? <ErrorBoundary label="Couldn’t show lyrics."><div className="np-lyrics h-full"><LyricsPanel embedded /></div></ErrorBoundary>
+                  : <QueueList onPlayed={() => setPane(wide ? 'lyrics' : 'song')} />}
+              </div>
+            </>
+          )}
 
-        <div className="flex items-center justify-between px-1 pb-2 pt-3">
-          <button aria-label="Shuffle" aria-pressed={s.shuffle} onClick={() => cmd({ type: 'shuffle' })}
-            className={`grid size-11 place-items-center ${s.shuffle ? 'text-accent' : 'text-white/60'}`}><Shuffle size={21} /></button>
-          <button aria-label="Previous" onClick={() => cmd({ type: 'previous' })} className="grid size-12 place-items-center text-white"><SkipBack size={30} fill="currentColor" /></button>
-          <button aria-label={s.paused ? 'Play' : 'Pause'} onClick={() => cmd({ type: 'togglePlay' })}
-            className="lens grid size-[72px] place-items-center rounded-full text-white active:scale-95">{s.paused ? <Play size={32} fill="currentColor" /> : <Pause size={32} fill="currentColor" />}</button>
-          <button aria-label="Next" onClick={() => cmd({ type: 'next' })} className="grid size-12 place-items-center text-white"><SkipForward size={30} fill="currentColor" /></button>
-          <button aria-label="Repeat" aria-pressed={s.repeat !== 'NONE'} onClick={() => cmd({ type: 'repeat' })}
-            className={`grid size-11 place-items-center ${s.repeat !== 'NONE' ? 'text-accent' : 'text-white/60'}`}><RepeatIcon size={21} /></button>
-        </div>
-
-        <div className="flex items-center justify-around pb-6 pt-1 text-white/70">
-          <span className="grid size-11 place-items-center [&_svg]:size-[22px]"><PlaybackMenu /></span>
-          <button onClick={() => setPane((p) => (p === 'lyrics' ? 'art' : 'lyrics'))} aria-pressed={pane === 'lyrics'} aria-label="Lyrics"
-            className={`grid size-11 place-items-center ${pane === 'lyrics' ? 'text-accent' : ''}`}><Mic2 size={22} /></button>
-          <button onClick={() => setQueue(true)} aria-label="Queue" className="grid size-11 place-items-center"><ListMusic size={23} /></button>
+          <div className="np-bottom shrink-0">
+            {(current === 'song' || wide) && <div className="pb-1 pt-2">{titleRow}</div>}
+            <Scrub />
+            <div className="flex items-center justify-center gap-[13%] py-1">
+              <button aria-label="Previous" onClick={() => cmd({ type: 'previous' })} className="tap grid size-16 place-items-center text-white"><SkipBack size={38} fill="currentColor" strokeWidth={0} /></button>
+              <button aria-label={s.paused ? 'Play' : 'Pause'} onClick={() => cmd({ type: 'togglePlay' })} className="tap grid size-20 place-items-center text-white">
+                <span key={String(s.paused)} className="icon-swap">{s.paused ? <Play size={52} fill="currentColor" strokeWidth={0} /> : <Pause size={52} fill="currentColor" strokeWidth={0} />}</span>
+              </button>
+              <button aria-label="Next" onClick={() => cmd({ type: 'next' })} className="tap grid size-16 place-items-center text-white"><SkipForward size={38} fill="currentColor" strokeWidth={0} /></button>
+            </div>
+            <div className="flex items-center justify-between px-1 pt-3">
+              <ToolButton on={current === 'lyrics'} label="Lyrics" onClick={() => toggle('lyrics')}><MessageSquareQuote size={21} /></ToolButton>
+              <ToolButton on={s.shuffle} label="Shuffle" onClick={() => cmd({ type: 'shuffle' })}><Shuffle size={20} /></ToolButton>
+              <span className="tool grid size-10 place-items-center rounded-[11px] text-white/70"><PlaybackMenu /></span>
+              <ToolButton on={s.repeat !== 'NONE'} label="Repeat" onClick={() => cmd({ type: 'repeat' })}>{s.repeat === 'ONE' ? <Repeat1 size={20} /> : <Repeat size={20} />}</ToolButton>
+              <ToolButton on={current === 'queue'} label="Up next" onClick={() => toggle('queue')}><ListMusic size={22} /></ToolButton>
+            </div>
+            {s.album && current === 'song' && !wide && (
+              <button onClick={() => { openAlbum({ title: s.album, artist: s.artist, browseId: s.albumId || undefined }); close() }}
+                className="tap mx-auto mt-3 flex max-w-[70%] items-center gap-1.5 text-[12.5px] font-medium text-white/45"><Disc3 size={14} className="shrink-0" /><span className="truncate">{s.album}</span></button>
+            )}
+          </div>
         </div>
       </div>
-      {queue && <QueuePanel onClose={() => setQueue(false)} />}
+    </div>
+  )
+}
+
+/** Apple-style toggle: a plain glyph, or a light rounded square with a dark glyph when it's on */
+function ToolButton({ on, label, onClick, children }: { on: boolean; label: string; onClick: () => void; children: ReactNode }) {
+  return (
+    <button aria-label={label} aria-pressed={on} onClick={onClick}
+      className={`tool tap grid size-10 place-items-center rounded-[11px] transition-colors duration-200 ${on ? 'bg-white/90 text-black' : 'text-white/70'}`}>{children}</button>
+  )
+}
+
+/** Progress: a thin line that thickens under your finger; elapsed time on the left, time left on the right */
+function Scrub() {
+  const live = useLiveTime()
+  const duration = usePlayer((s) => s.duration)
+  const [drag, setDrag] = useState<number | null>(null)
+  const bar = useRef<HTMLDivElement>(null)
+  const at = (x: number) => { const r = bar.current?.getBoundingClientRect(); return !r || !duration ? 0 : Math.max(0, Math.min(1, (x - r.left) / r.width)) * duration }
+  const v = Math.min(drag ?? live, duration || 0)
+  const pct = duration ? (v / duration) * 100 : 0
+  return (
+    <div className="pb-1 pt-3">
+      <div ref={bar} className={`scrub ${drag !== null ? 'scrub-active' : ''}`} role="slider" aria-label="Seek" aria-valuemin={0} aria-valuemax={Math.round(duration)} aria-valuenow={Math.round(v)}
+        onPointerDown={(e) => { if (!duration) return; e.currentTarget.setPointerCapture(e.pointerId); setDrag(at(e.clientX)) }}
+        onPointerMove={(e) => { if (drag !== null) setDrag(at(e.clientX)) }}
+        onPointerUp={() => { if (drag !== null) { seekTo(drag); setDrag(null) } }}
+        onPointerCancel={() => setDrag(null)}>
+        <div className="scrub-track"><div className="scrub-fill" style={{ width: `${pct}%` }} /></div>
+      </div>
+      <div className="mt-1.5 flex justify-between text-[11.5px] font-medium tabular-nums text-white/45">
+        <span>{fmt(v)}</span><span>-{fmt(Math.max(0, (duration || 0) - v))}</span>
+      </div>
+    </div>
+  )
+}
+
+/** The current artwork as a soft, blurred background. Each artwork is drawn small once (cheap) and the new one cross-fades in. */
+function WashLayer({ img, on }: { img: HTMLImageElement; on: boolean }) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    const c = ref.current, ctx = c?.getContext('2d')
+    if (!c || !ctx) return
+    ctx.filter = 'blur(4px) saturate(1.6)'
+    try { ctx.drawImage(img, -8, -8, c.width + 16, c.height + 16) } catch { /* ignore */ }
+  }, [img])
+  return <canvas ref={ref} width={40} height={40} className="wash absolute -inset-[20%] size-[140%]" data-on={on ? 1 : 0} />
+}
+function ArtWash({ src }: { src: string | null }) {
+  const [layers, setLayers] = useState<{ id: number; img: HTMLImageElement; on: boolean }[]>([])
+  const n = useRef(0)
+  useEffect(() => {
+    if (!src) return
+    let live = true
+    const img = new Image()
+    img.crossOrigin = 'anonymous'
+    img.referrerPolicy = 'no-referrer'
+    img.onload = () => {
+      if (!live) return
+      const id = ++n.current
+      setLayers((l) => [...l.slice(-2), { id, img, on: false }])
+      requestAnimationFrame(() => requestAnimationFrame(() => live && setLayers((l) => l.map((x) => ({ ...x, on: x.id === id })))))
+      setTimeout(() => setLayers((l) => l.filter((x) => x.on || x.id > id)), 1200)
+    }
+    img.src = src
+    return () => { live = false }
+  }, [src])
+  return (
+    <div aria-hidden className="pointer-events-none absolute inset-0">
+      {layers.map((l) => <WashLayer key={l.id} img={l.img} on={l.on} />)}
+      <div className="absolute inset-0 bg-gradient-to-b from-black/25 via-black/50 to-black/90" />
+    </div>
+  )
+}
+
+/** "Up next": your own queue first (reorderable from the song menu, removable here), then what YouTube Music plays after. */
+function QueueList({ onPlayed }: { onPlayed: () => void }) {
+  const { userQueue, natural, shuffle } = useUpcoming()
+  const playlistId = usePlayer((s) => s.playlistId)
+  const play = (it: QueueItem, fromYtm: boolean) => {
+    if (!fromYtm) cmd({ type: 'queueRemove', index: userQueue.findIndex((x) => x.videoId === it.videoId) })
+    cmd({ type: 'playTrack', videoId: it.videoId, playlistId: fromYtm ? playlistId ?? undefined : undefined })
+    onPlayed()
+  }
+  const row = (it: QueueItem, mine: boolean, i: number) => (
+    <div key={`${mine ? 'q' : 'n'}${it.videoId}${i}`} className="q-row flex items-center gap-3 rounded-2xl py-1.5 pl-1 pr-1" style={{ animationDelay: `${Math.min(i, 12) * 28}ms` }}>
+      <button onClick={() => play(it, !mine)} className="tap flex min-w-0 flex-1 items-center gap-3 text-left">
+        <span className="size-12 shrink-0 overflow-hidden rounded-xl bg-hover"><Thumb src={it.thumbnail} hires={160} /></span>
+        <span className="min-w-0">
+          <span className="block truncate text-[15px] font-semibold">{cleanTitle(it.title, it.artist)}</span>
+          <span className="block truncate text-[13px] text-white/55">{it.artist}</span>
+        </span>
+      </button>
+      {mine && <button aria-label="Remove from queue" onClick={() => cmd({ type: 'queueRemove', index: i })}
+        className="tap grid size-10 shrink-0 place-items-center rounded-full text-white/50"><X size={18} /></button>}
+    </div>
+  )
+  const section = (label: string, extra?: ReactNode) => (
+    <div className="flex items-center justify-between px-1 pb-1 pt-4"><p className="text-[12px] font-bold uppercase tracking-wider text-white/45">{label}</p>{extra}</div>
+  )
+  return (
+    <div className="scroll-area h-full overflow-y-auto pb-4">
+      {userQueue.length > 0 && (<>
+        {section('Playing next', <button onClick={() => cmd({ type: 'queueClear' })} className="tap rounded-full bg-white/10 px-3 py-1 text-[12px] font-semibold text-white/70">Clear</button>)}
+        {userQueue.map((it, i) => row(it, true, i))}
+      </>)}
+      {section(shuffle ? 'Shuffle is on' : 'Up next')}
+      {shuffle && <p className="px-1 text-[13.5px] text-white/55">The next song is picked at random from this playlist.</p>}
+      {!shuffle && natural.slice(0, 30).map((it, i) => row(it, false, i))}
+      {!shuffle && !natural.length && <p className="px-1 py-2 text-[13.5px] text-white/55">Nothing queued up. Hold a song anywhere and choose “Play next” or “Add to queue”.</p>}
     </div>
   )
 }
@@ -321,6 +585,7 @@ function MobileAccount({ onSettings }: { onSettings: () => void }) {
     setStatus(st)
     if (st.kind === 'done') { setSignIn(false); toast('Signed in to YouTube Music') }
   }), [])
+  useEffect(() => { if (loggedIn) setSignIn(false) }, [loggedIn])
   useEffect(() => {
     if (!menu) return
     const off = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setMenu(false) }
@@ -333,12 +598,12 @@ function MobileAccount({ onSettings }: { onSettings: () => void }) {
     return (
       <div ref={box} className="relative">
         <button onClick={() => setMenu((m) => !m)} aria-label="Account" aria-expanded={menu}
-          className="lens grid size-10 place-items-center rounded-full text-[16px] font-bold">{(name[0] ?? '♪').toUpperCase()}</button>
+          className="lens tap grid size-10 place-items-center rounded-full text-[16px] font-bold">{(name[0] ?? '♪').toUpperCase()}</button>
         {menu && (
-          <div role="menu" className="menu-pop absolute right-0 top-[48px] z-50 w-52 rounded-2xl p-1.5">
+          <div role="menu" className="menu-pop pop-in absolute right-0 top-[48px] z-50 w-56 origin-top-right rounded-2xl p-1.5">
             {name && <div className="truncate px-3 pb-1.5 pt-1 text-[12.5px] text-mute">Signed in as {name}</div>}
-            <button role="menuitem" onClick={() => { setMenu(false); onSettings() }} className="w-full rounded-xl px-3 py-2.5 text-left text-[14.5px] hover:bg-white/10">Settings</button>
-            <button role="menuitem" onClick={() => { setMenu(false); void window.ytm.signOut() }} className="w-full rounded-xl px-3 py-2.5 text-left text-[14.5px] hover:bg-white/10">Sign out</button>
+            <button role="menuitem" onClick={() => { setMenu(false); onSettings() }} className="w-full rounded-xl px-3 py-3 text-left text-[15px] hover:bg-white/10">Settings</button>
+            <button role="menuitem" onClick={() => { setMenu(false); void window.ytm.signOut() }} className="w-full rounded-xl px-3 py-3 text-left text-[15px] hover:bg-white/10">Sign out</button>
           </div>
         )}
       </div>
@@ -356,18 +621,19 @@ function MobileAccount({ onSettings }: { onSettings: () => void }) {
     if (r && !r.ok) setNote(r.message ?? 'Import failed.')
   }
   return (<>
-    <button onClick={onSettings} aria-label="Settings" className="grid size-10 place-items-center rounded-full text-white/60"><Gear size={20} /></button>
-    <button onClick={() => setSignIn(true)} className="lens h-10 rounded-full px-4 text-[14px] font-semibold">Sign in</button>
+    <button onClick={onSettings} aria-label="Settings" className="tap grid size-10 place-items-center rounded-full text-white/60"><Gear size={20} /></button>
+    <button onClick={() => setSignIn(true)} className="lens tap h-10 rounded-full px-4 text-[14px] font-semibold">Sign in</button>
     {signIn && (
-      <div className="fixed inset-0 z-[220] flex items-end bg-black/50" onMouseDown={() => !busy && setSignIn(false)}>
-        <div role="dialog" aria-label="Sign in" onMouseDown={(e) => e.stopPropagation()} className="menu-pop np-in w-full rounded-t-[28px] p-5 pb-8">
-          <h2 className="text-[20px] font-bold tracking-tight">Sign in to YouTube Music</h2>
-          <p className="mt-1.5 text-[13.5px] leading-snug text-white/70">Triad plays from your own YouTube Music account: your likes, playlists and library.</p>
+      <div className="fade-in fixed inset-0 z-[220] flex items-end bg-black/55" onMouseDown={() => !busy && setSignIn(false)}>
+        <div role="dialog" aria-label="Sign in" onMouseDown={(e) => e.stopPropagation()} className="menu-pop sheet-in w-full sheet-pad rounded-t-[30px] p-6">
+          <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-white/25" />
+          <h2 className="text-[22px] font-extrabold tracking-tight">Sign in to YouTube Music</h2>
+          <p className="mt-1.5 text-[14px] leading-snug text-white/70">Triad plays from your own YouTube Music account: your likes, playlists and library.</p>
           <button disabled={busy} onClick={() => { setNote(null); window.ytm.signIn() }}
-            className="blue-glass mt-4 h-12 w-full rounded-full text-[15px] font-semibold disabled:opacity-50">{busy ? 'Signing in…' : 'Sign in with Google'}</button>
-          <button disabled={busy} onClick={importFile} className="mt-2 h-11 w-full rounded-full bg-white/10 text-[14px] font-medium disabled:opacity-50">Use a cookies.txt file instead</button>
-          {text && <p className={`mt-3 text-[13px] leading-snug ${status.kind === 'failed' ? 'text-[#e69a9a]' : 'text-white/70'}`}>{text}</p>}
-          <p className="mt-3 text-[12px] leading-snug text-mute">If Google says the app isn’t secure, export a cookies.txt from a computer where you’re signed in to music.youtube.com (a “Get cookies.txt” browser extension), copy it to this phone, and use the second button.</p>
+            className="tap mt-5 h-[52px] w-full rounded-full bg-white text-[16px] font-bold text-black disabled:opacity-50">{busy ? 'Signing in…' : 'Sign in with Google'}</button>
+          <button disabled={busy} onClick={importFile} className="tap mt-2.5 h-12 w-full rounded-full bg-white/10 text-[14.5px] font-semibold disabled:opacity-50">Use a cookies.txt file instead</button>
+          {text && <p className={`mt-3 text-[13.5px] leading-snug ${status.kind === 'failed' ? 'text-[#e69a9a]' : 'text-white/70'}`}>{text}</p>}
+          <p className="mt-4 text-[12px] leading-snug text-mute">If Google says the app isn’t secure: on a computer where you’re signed in to music.youtube.com, export a cookies.txt with a “Get cookies.txt” browser extension, copy it to this phone, and use the second button.</p>
         </div>
       </div>
     )}

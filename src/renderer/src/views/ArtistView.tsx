@@ -1,6 +1,8 @@
 import { Play } from 'lucide-react'
 import { useRpc } from '@/lib/useRpc'
 import { Shelves } from '@/components/Shelves'
+import { ShelfSkeleton } from '@/components/Skeleton'
+import { isAndroid } from '@/lib/platform'
 import { Thumb } from '@/components/Thumb'
 import { playItem } from '@/lib/view'
 import type { Item } from '@shared/types'
@@ -10,13 +12,13 @@ export function ArtistView({ browseId, name, onOpen }: { browseId?: string; name
   const { data, error, loading } = useRpc('artist', { browseId, name })
   const firstSong = data?.shelves.flatMap((s) => s.items).find((i) => i.kind === 'song')
 
-  if (loading && !data) return <p className="text-mute">Loading {name}…</p>
+  if (loading && !data) return isAndroid ? <ShelfSkeleton hero /> : <p className="text-mute">Loading {name}…</p>
   if (error) return <p className="rounded-xl bg-hover p-4 text-[14px]">Couldn’t load this artist: {error}</p>
   if (!data) return <p className="text-mute">Couldn’t find a profile for “{name}”.</p>
 
   return (
     <>
-      <div className="-mx-6 -mt-6 flex items-end gap-6 px-6 pb-6 pt-8">
+      <div data-hero className="-mx-6 -mt-6 flex items-end gap-6 px-6 pb-6 pt-8">
         <div className="size-[190px] shrink-0 overflow-hidden rounded-full bg-hover shadow-[0_8px_40px_rgba(0,0,0,.5)]">
           <Thumb src={data.thumbnail} round />
         </div>

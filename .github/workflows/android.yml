@@ -1,0 +1,80 @@
+name: Android
+
+# Builds the Android app (APK).
+#  - Push a tag like android-v0.2.0  → builds it and publishes a GitHub *pre-release* "Triad for Android 0.2.0" with the APK.
+#    (Pre-release on purpose: the desktop apps' updaters ignore pre-releases, so Android releases never confuse them.)
+#  - Or run it by hand from the Actions tab ("Run workflow") → the APK is attached to the run as an artifact.
+on:
+  push:
+    tags: ['android-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'     # the Android build doesn't need the desktop Electron download
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install
+        run: npm install
+
+      - name: Build the app's web pages (UI + player script)
+        run: npm run android:web
+
+      - name: Version
+        id: v
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/android-v* ]]; then V="${GITHUB_REF_NAME#android-v}"; else V="0.0.$GITHUB_RUN_NUMBER"; fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+
+      - name: Signing key (from repository secrets, if set)
+        env:
+          KEYSTORE_B64: ${{ secrets.TRIAD_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/triad.jks"
+            echo "TRIAD_KEYSTORE=$RUNNER_TEMP/triad.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No TRIAD_KEYSTORE_B64 secret: the APK is signed with a throwaway debug key, so installing the next version will need an uninstall first."
+          fi
+
+      - name: Build APK
+        working-directory: android
+        env:
+          TRIAD_KEYSTORE_PASSWORD: ${{ secrets.TRIAD_KEYSTORE_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease -PtriadVersion=${{ steps.v.outputs.version }} --stacktrace
+          mkdir -p ../out-apk
+          cp app/build/outputs/apk/release/app-release.apk "../out-apk/Triad-${{ steps.v.outputs.version }}-android.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Triad-android-${{ steps.v.outputs.version }}
+          path: out-apk/*.apk
+
+      - name: Publish pre-release
+        if: startsWith(github.ref, 'refs/tags/android-v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          APK="out-apk/Triad-${{ steps.v.outputs.version }}-android.apk"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$APK" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "$APK" --prerelease --title "Triad for Android ${{ steps.v.outputs.version }}" \
+              --notes "Install: open this page on your phone, download the APK, and open it (allow installing from your browser when asked)."
+          fi

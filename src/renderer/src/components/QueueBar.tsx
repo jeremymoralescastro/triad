@@ -35,7 +35,7 @@ export function NextPeek() {
   </>)
 }
 
-function QueuePanel({ onClose }: { onClose: () => void }) {
+export function QueuePanel({ onClose }: { onClose: () => void }) {
   const { userQueue, natural, shuffle } = useUpcoming()
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose()

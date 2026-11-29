@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { isAndroid } from '@/lib/platform'
 import { createPortal } from 'react-dom'
 import { Check, RotateCcw, X } from 'lucide-react'
 import type { MainSettings, UpdateStatus } from '@shared/types'
@@ -17,8 +18,8 @@ function Switch({ on, onChange, label }: { on: boolean; onChange: (v: boolean) =
 
 function Row({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-4 py-3">
-      <div className="min-w-0">
+    <div className={`flex items-center justify-between gap-4 py-3 ${isAndroid ? 'flex-wrap gap-y-2' : ''}`}>
+      <div className={isAndroid ? 'min-w-0 flex-[1_1_170px]' : 'min-w-0'}>
         <div className="text-[14.5px] font-medium text-white/90">{title}</div>
         {hint && <div className="mt-0.5 text-[12.5px] leading-snug text-mute">{hint}</div>}
       </div>
@@ -83,11 +84,12 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
     : upd.state === 'downloading' ? `Downloading version ${upd.version}… ${upd.percent ?? 0}%`
     : upd.state === 'ready' ? `Version ${upd.version} is ready. It also installs when you close Triad.`
     : upd.state === 'error' ? `Couldn’t check: ${upd.message ?? 'unknown error'}`
-    : isMac ? 'Updates on Mac are manual: check here, then download the new version.' : 'Triad checks for updates by itself while it runs.'
+    : isAndroid ? 'Updates on Android are manual: check here, then download the new version.' : isMac ? 'Updates on Mac are manual: check here, then download the new version.' : 'Triad checks for updates by itself while it runs.'
   const updBusy = upd?.state === 'checking' || upd?.state === 'downloading'
 
-  const TABS = [['appearance', 'Appearance'], ['equalizer', 'Equalizer'], ['playback', 'Playback'], ['discord', 'Discord'], ['ai', 'AI'], ['system', 'System']] as const
-  const [tab, setTab] = useState<(typeof TABS)[number][0]>('appearance')
+  const ALL_TABS = [['appearance', 'Appearance'], ['equalizer', 'Equalizer'], ['playback', 'Playback'], ['discord', 'Discord'], ['ai', 'AI'], ['system', 'System']] as const
+  const TABS = isAndroid ? ALL_TABS.filter(([k]) => k !== 'discord') : ALL_TABS          // no Discord app on the phone
+  const [tab, setTab] = useState<(typeof ALL_TABS)[number][0]>('appearance')
   const tabEls = useRef<Record<string, HTMLButtonElement | null>>({})
   const [pill, setPill] = useState<{ left: number; width: number } | null>(null)
   useLayoutEffect(() => {
@@ -98,9 +100,9 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
   }, [tab])
 
   return createPortal(
-    <div className="fixed inset-0 z-[200] grid place-items-center bg-black/50 p-6 backdrop-blur-sm" onMouseDown={onClose}>
+    <div className={`fixed inset-0 z-[200] grid place-items-center bg-black/50 backdrop-blur-sm ${isAndroid ? 'p-2' : 'p-6'}`} onMouseDown={onClose}>
       <div role="dialog" aria-modal="true" aria-label="Settings" onMouseDown={(e) => e.stopPropagation()}
-        className="menu-pop flex h-[min(680px,86vh)] w-full max-w-[520px] flex-col overflow-hidden rounded-[28px] px-6 pt-6">
+        className={`menu-pop flex w-full max-w-[520px] flex-col overflow-hidden rounded-[28px] ${isAndroid ? 'h-[94%] px-4 pt-5' : 'h-[min(680px,86vh)] px-6 pt-6'}`}>
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-[22px] font-bold tracking-tight">Settings</h2>
           <button onClick={onClose} aria-label="Close settings" className="grid size-8 place-items-center rounded-full text-mute hover:bg-white/10 hover:text-white"><X size={18} /></button>
@@ -197,9 +199,9 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
                 className="h-8 rounded-full bg-white/10 px-3.5 text-[13px] font-medium hover:bg-white/15">{cleared ? 'Cleared ✓' : 'Clear…'}</button>
             )}
           </Row>
-          <Row title="Global shortcuts" hint={(/Mac/i.test(navigator.userAgent) ? '⌘⌥' : 'Ctrl+Alt+') + 'Space play/pause · ' + (/Mac/i.test(navigator.userAgent) ? '⌘⌥' : 'Ctrl+Alt+') + '←/→ previous/next · ' + (/Mac/i.test(navigator.userAgent) ? '⌘⌥' : 'Ctrl+Alt+') + '↑/↓ volume. Works while Triad is in the background.'}>
+          {!isAndroid && <Row title="Global shortcuts" hint={(/Mac/i.test(navigator.userAgent) ? '⌘⌥' : 'Ctrl+Alt+') + 'Space play/pause · ' + (/Mac/i.test(navigator.userAgent) ? '⌘⌥' : 'Ctrl+Alt+') + '←/→ previous/next · ' + (/Mac/i.test(navigator.userAgent) ? '⌘⌥' : 'Ctrl+Alt+') + '↑/↓ volume. Works while Triad is in the background.'}>
             <Switch label="Global shortcuts" on={main?.hotkeys ?? true} onChange={(v) => setMainValue({ hotkeys: v })} />
-          </Row>
+          </Row>}
         </Section>)}
 
         {tab === 'discord' && (<Section title="Discord">
@@ -224,9 +226,9 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
               {aiProv == null ? 'Checking…' : aiProv.provider === 'claude' ? 'Using: your Anthropic key.' : aiProv.provider === 'ollama' ? `Using: local AI (${aiProv.model}), free and private.` : 'Using: smart search (works with no AI installed, but it doesn’t really understand the description).'}
               {' '}<button onClick={refreshAi} className="underline hover:text-white">Check again</button>
             </p>
-            <p className="mt-2 text-[12.5px] leading-snug text-mute">
+            {isAndroid ? <p className="mt-2 text-[12.5px] leading-snug text-mute">Where: Library → New playlist → Describe it. On a phone there’s no local AI, so add an Anthropic key below for real AI picks.</p> : <p className="mt-2 text-[12.5px] leading-snug text-mute">
               Where: Your Library → New playlist → Describe it. For free local AI, install <button onClick={() => window.ytm.openExternal('https://ollama.com/download')} className="underline hover:text-white">Ollama</button>, then run <code className="rounded bg-white/10 px-1">ollama pull llama3.2</code> once in a terminal. Triad finds it by itself.
-            </p>
+            </p>}
           </div>
           <div className="py-3">
             <label htmlFor="aik" className="text-[14.5px] font-medium text-white/90">Optional: Anthropic API key {aiSet && <span className="ml-1 text-[12.5px] font-normal text-accent">· saved</span>}</label>
@@ -238,7 +240,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
               {aiSet && <button onClick={() => saveKey('')} className="h-10 rounded-full bg-white/10 px-3 text-[13px] hover:bg-white/15">Remove</button>}
             </div>
             <p className={`mt-2 text-[12.5px] leading-snug ${aiMsg && !/^(Saved|Removed)/.test(aiMsg) ? 'text-[#e69a9a]' : 'text-mute'}`}>
-              {aiMsg ?? <>Better song picks than a small local AI. Uses your own key from <button onClick={() => window.ytm.openExternal('https://console.anthropic.com/settings/keys')} className="underline hover:text-white">console.anthropic.com</button> (a few cents per playlist at most); only your description is sent to Anthropic. The key is stored encrypted on this computer, and while one is saved it is used instead of the local AI.</>}
+              {aiMsg ?? <>Better song picks than a small local AI. Uses your own key from <button onClick={() => window.ytm.openExternal('https://console.anthropic.com/settings/keys')} className="underline hover:text-white">console.anthropic.com</button> (a few cents per playlist at most); only your description is sent to Anthropic. {isAndroid ? 'The key is kept in Triad’s private storage on this phone.' : 'The key is stored encrypted on this computer, and while one is saved it is used instead of the local AI.'}</>}
             </p>
           </div>
         </Section>)}
@@ -251,9 +253,9 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
                 ? <button onClick={() => window.ytm.openExternal(upd.url!)} className="h-8 shrink-0 rounded-full blue-glass px-3.5 text-[13px] font-semibold">Open download page</button>
                 : <button onClick={() => window.ytm.updateCheck()} disabled={updBusy} className="h-8 shrink-0 rounded-full bg-white/10 px-3.5 text-[13px] font-medium hover:bg-white/15 disabled:opacity-50">{updBusy ? 'Checking…' : 'Check for updates'}</button>}
           </Row>
-          <Row title="Launch at login" hint="Start Triad when you sign in to Windows (installed app only).">
+          {!isAndroid && <Row title="Launch at login" hint="Start Triad when you sign in to Windows (installed app only).">
             <Switch label="Launch at login" on={main?.launchAtLogin ?? false} onChange={(v) => setMainValue({ launchAtLogin: v })} />
-          </Row>
+          </Row>}
         </Section>)}
 
         <p className="mt-5 text-[12px] text-white/40">Triad · music from YouTube Music, lyrics from Genius &amp; LRCLIB</p>

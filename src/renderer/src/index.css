@@ -251,3 +251,19 @@ input[type="range"].slider:hover::-webkit-slider-thumb, input[type="range"].slid
 /* the accent-hue slider in Settings: a rainbow track; --hue-grad and --thumb are set inline */
 input[type="range"].hue-slider { -webkit-appearance: none; appearance: none; height: 12px; border-radius: 999px; cursor: pointer; background: var(--hue-grad); }
 input[type="range"].hue-slider::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%; background: var(--thumb, #fff); border: 2px solid #fff; box-shadow: 0 1px 5px rgba(0,0,0,.55); }
+
+/* ================= Android app (the page sets <html class="android">; nothing here affects desktop) ================= */
+.android body { overscroll-behavior: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.android ::-webkit-scrollbar { width: 0; height: 0 }
+/* sliders: always show the thumb (there's no hover on a touch screen) and give fingers more to grab */
+.android input[type="range"].slider { height: 28px; }
+.android input[type="range"].slider::-webkit-slider-thumb { opacity: 1; width: 14px; height: 14px; margin-top: -5px; }
+.android .np-scrub { font-size: 12px; }
+.android .np-scrub input[type="range"].slider::-webkit-slider-runnable-track { height: 4px; }
+/* track lists: # · title · duration (no album column on a phone) */
+.android [role="table"] [role="row"] { grid-template-columns: 28px minmax(0, 1fr) 44px; gap: 10px; padding-left: 4px; padding-right: 4px; }
+.android [role="table"] [role="row"] > :nth-child(3) { display: none; }
+/* Now Playing / sign-in sheets slide up */
+@keyframes np-in { from { transform: translateY(40px); opacity: 0 } to { transform: none; opacity: 1 } }
+.np-in { animation: np-in .32s cubic-bezier(.2,.8,.2,1) both; }
+@media (prefers-reduced-motion: reduce) { .np-in { animation: none } }

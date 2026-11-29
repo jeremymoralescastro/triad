@@ -38,6 +38,7 @@ export interface SongRef {
 /** Right-click menu for a song (play, add to playlist, go to artist, copy link). */
 export function openSongMenu(song: SongRef, e: { preventDefault(): void; clientX: number; clientY: number }) {
   e.preventDefault()
-  window.dispatchEvent(new CustomEvent('triad:song-menu', { detail: { song, x: e.clientX, y: e.clientY } }))
+  const x = Number.isFinite(e.clientX) ? e.clientX : window.innerWidth / 2, y = Number.isFinite(e.clientY) ? e.clientY : window.innerHeight / 3   // a long-press may not carry coordinates
+  window.dispatchEvent(new CustomEvent('triad:song-menu', { detail: { song, x, y } }))
 }
 export const toast = (message: string) => window.dispatchEvent(new CustomEvent('triad:toast', { detail: message }))

@@ -2,3 +2,14 @@ node_modules
 out
 dist
 cookies.txt
+.DS_Store
+*.tsbuildinfo
+
+# Android build output
+android/.gradle
+android/build
+android/app/build
+android/local.properties
+android/app/src/main/assets/ui
+android/app/src/main/assets/engine.js
+*.jks

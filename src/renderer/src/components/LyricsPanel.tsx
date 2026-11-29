@@ -20,7 +20,8 @@ function estimate(text: string, duration: number): LrcLine[] {
   return lines.map((l, i) => { const t = intro + (span * acc) / total; acc += w[i]; return { t, text: l } })
 }
 
-export function LyricsPanel() {
+/** `embedded`: shown inside the phone's Now Playing screen (full width, no music-video button) instead of as a desktop column */
+export function LyricsPanel({ embedded = false }: { embedded?: boolean } = {}) {
   const videoId = usePlayer((s) => s.videoId)
   const isSc = usePlayer((s) => s.backend) === 'sc'      // SoundCloud has no music videos
   const title = usePlayer((s) => s.title)
@@ -107,7 +108,7 @@ export function LyricsPanel() {
   useEffect(() => () => { window.ytm.closeVideo() }, [])
 
   return (
-    <aside aria-label="Lyrics" className="relative hidden w-[300px] shrink-0 flex-col glass overflow-hidden rounded-[30px] min-[1180px]:flex">
+    <aside aria-label="Lyrics" className={embedded ? 'relative flex h-full w-full flex-col glass overflow-hidden rounded-[30px]' : 'relative hidden w-[300px] shrink-0 flex-col glass overflow-hidden rounded-[30px] min-[1180px]:flex'}>
       <h2 className="flex items-center gap-2 px-5 pb-2 pt-4 text-[15px] font-semibold text-mute">
         <Mic2 size={16} className="text-accent" />{data?.source === 'YouTube Music' ? 'Lyrics' : data?.source === 'LRCLIB' ? 'Lyrics' : 'Genius Lyrics'}
       </h2>
@@ -145,7 +146,7 @@ export function LyricsPanel() {
       </div>
 
       {/* music video: the arrow is always here; clicking looks for this song's video */}
-      {!isSc && (
+      {!isSc && !embedded && (
         <button onClick={() => (videoOpen ? closeVideo() : openVideo())} aria-pressed={videoOpen} aria-label="Show music video" title="Music video"
           className="absolute bottom-3 left-3 z-10 grid size-8 place-items-center rounded-full bg-white/10 text-white/80 ring-1 ring-white/15 backdrop-blur-md transition-colors hover:bg-white/20 hover:text-white">
           <ChevronUp size={18} strokeWidth={2.6} />

@@ -8,7 +8,8 @@
     "build": "electron-vite build",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "dist": "electron-vite build && electron-builder --win",
-    "dist:mac": "electron-vite build && electron-builder --mac"
+    "dist:mac": "electron-vite build && electron-builder --mac",
+    "android:web": "vite build --config android/vite.config.ts && node android/build-engine.mjs"
   },
   "dependencies": {
     "@fontsource-variable/manrope": "^5.1.0",

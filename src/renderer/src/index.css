@@ -375,3 +375,43 @@ input[type="range"].hue-slider::-webkit-slider-thumb { -webkit-appearance: none;
   .pg-push, .pg-pop, .pg-tab, .title-in, .mini-in, .art-in, .heart-pop, .icon-swap, .np-in, .pane-in, .q-row, .pop-in, .fade-in, .sheet-in, .skel,
   .android [role="table"] > div > [role="row"], .android section .grid > button, .android [data-hero] > :first-child { animation: none !important; }
 }
+
+/* ================= Android, Apple-Music-style chrome ================= */
+/* content scrolls under soft scrims instead of being cut off at hard edges */
+.top-bar { transition: background-color .25s ease, box-shadow .25s ease; }
+.top-bar-on { background: rgba(14,14,17,.94); box-shadow: 0 .5px 0 rgba(255,255,255,.1), 0 10px 24px rgba(0,0,0,.35); }
+.page-pad { padding-top: calc(var(--sat, 0px) + 70px); padding-bottom: calc(var(--sab, 0px) + 160px); }
+.lib-pad { padding-top: calc(var(--sat, 0px) + 66px); padding-bottom: calc(var(--sab, 0px) + 150px); }
+.aside-pad { padding-top: calc(var(--sat, 0px) + 12px); padding-bottom: calc(var(--sab, 0px) + 150px); }
+.np-bottom { padding-bottom: calc(var(--sab, 0px) + 14px); }
+.sheet-pad { padding-bottom: calc(var(--sab, 0px) + 28px); }
+.bottom-dock { padding-top: 40px; background: linear-gradient(to top, rgb(10,10,12) 0%, rgba(10,10,12,.985) 46%, rgba(10,10,12,.82) 68%, rgba(10,10,12,.35) 86%, rgba(10,10,12,0) 100%); }
+.hero-glow { background: linear-gradient(to bottom, hsl(from #1f4b8f calc(h + var(--hue, 0)) s l / .6) 0%, hsl(from #1f4b8f calc(h + var(--hue, 0)) s l / .32) 30%, hsl(from #1f4b8f calc(h + var(--hue, 0)) s l / .1) 62%, transparent 100%); }
+.chip { background: rgba(255,255,255,.12); }
+
+/* mini player: a floating dark material bar, small cover, title, two glyphs */
+.apple-mini { background: rgba(36,36,40,.86); -webkit-backdrop-filter: blur(22px) saturate(1.8); backdrop-filter: blur(22px) saturate(1.8);
+  box-shadow: inset 0 0 0 .5px rgba(255,255,255,.1), 0 10px 30px rgba(0,0,0,.5); }
+.mini { transition: transform .32s cubic-bezier(.2,.8,.2,1); }
+@keyframes fade-swap { from { opacity: 0; transform: translateY(4px) } to { opacity: 1; transform: none } }
+.fade-swap { animation: fade-swap .35s cubic-bezier(.2,.8,.2,1) backwards; }
+@keyframes art-fade { from { opacity: 0 } to { opacity: 1 } }
+.art-fade { animation: art-fade .35s ease backwards; }
+
+/* Now Playing */
+.art-stage { transition: transform .6s cubic-bezier(.2,.9,.25,1.1), opacity .35s, filter .35s; box-shadow: 0 30px 70px rgba(0,0,0,.6); border-radius: 14px; }
+.art-stage.art-paused { transform: scale(.82); box-shadow: 0 14px 34px rgba(0,0,0,.45); }
+.art-stage.art-pending { opacity: .55; filter: saturate(.6); }
+.circle-btn { background: rgba(255,255,255,.12); }
+.tool svg { width: 21px; height: 21px; }
+.scrub { padding: 10px 0; touch-action: none; cursor: pointer; }
+.scrub-track { height: 5px; border-radius: 3px; background: rgba(255,255,255,.2); overflow: hidden; transition: height .2s cubic-bezier(.2,.8,.2,1); }
+.scrub-fill { height: 100%; background: rgba(255,255,255,.75); transition: background-color .2s; }
+.scrub-active .scrub-track { height: 11px; border-radius: 6px; }
+.scrub-active .scrub-fill { background: #fff; }
+/* lists inside Now Playing fade out at their edges (no cut-off lines) */
+.pane-fade { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 26px, #000 calc(100% - 44px), transparent 100%); mask-image: linear-gradient(to bottom, transparent 0, #000 26px, #000 calc(100% - 44px), transparent 100%); }
+.np-lyrics .lyric-fade { -webkit-mask-image: none; mask-image: none; padding-top: 24px; padding-bottom: 60px; }
+.np-lyrics aside > button { display: none; }                       /* no sync / video pills in the phone's lyrics */
+.np-lyrics p { font-size: 26px !important; line-height: 1.22 !important; letter-spacing: -.01em; }
+.np-lyrics .flex.flex-col.gap-2 { gap: 18px; }

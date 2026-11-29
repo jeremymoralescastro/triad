@@ -122,6 +122,12 @@ function onEngineState(patch: Partial<PlayerState>) {
       patch = rest
     }
   } else staleSince = 0
+  // same song, but the page briefly has no info for it (it reloaded, or the player is between states): keep what we know
+  if (!patch.videoId || patch.videoId === state.videoId) {
+    if (!patch.artwork && state.artwork) delete patch.artwork
+    if (!patch.title && state.title) { delete patch.title; delete patch.artist }
+    if (!patch.duration && state.duration) delete patch.duration
+  }
   state = { ...state, ...patch, backend: 'ytm', engineReady: true }
   trackListening(state)
   saveSession(state)

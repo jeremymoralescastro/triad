@@ -1,11 +1,14 @@
 name: Android
 
 # Builds the Android app (APK).
-#  - Push a tag like android-v0.2.0  → builds it and publishes a GitHub *pre-release* "Triad for Android 0.2.0" with the APK.
+#  - Push to the `android` branch → builds version 0.1.<run number> and publishes it as a GitHub *pre-release*
+#    "Triad for Android 0.1.N" (tag android-v0.1.N) with the APK.
+#  - Or push a tag like android-v0.2.0 yourself → same, with that version.
 #    (Pre-release on purpose: the desktop apps' updaters ignore pre-releases, so Android releases never confuse them.)
 #  - Or run it by hand from the Actions tab ("Run workflow") → the APK is attached to the run as an artifact.
 on:
   push:
+    branches: [android]
     tags: ['android-v*']
   workflow_dispatch:
 
@@ -37,8 +40,9 @@ jobs:
       - name: Version
         id: v
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/android-v* ]]; then V="${GITHUB_REF_NAME#android-v}"; else V="0.0.$GITHUB_RUN_NUMBER"; fi
+          if [[ "$GITHUB_REF" == refs/tags/android-v* ]]; then V="${GITHUB_REF_NAME#android-v}"; else V="0.1.$GITHUB_RUN_NUMBER"; fi
           echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "tag=android-v$V" >> "$GITHUB_OUTPUT"
 
       - name: Signing key (from repository secrets, if set)
         env:
@@ -67,14 +71,15 @@ jobs:
           path: out-apk/*.apk
 
       - name: Publish pre-release
-        if: startsWith(github.ref, 'refs/tags/android-v')
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.v.outputs.tag }}
         run: |
           APK="out-apk/Triad-${{ steps.v.outputs.version }}-android.apk"
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" "$APK" --clobber
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" --clobber
           else
-            gh release create "$GITHUB_REF_NAME" "$APK" --prerelease --title "Triad for Android ${{ steps.v.outputs.version }}" \
+            gh release create "$TAG" "$APK" --target "$GITHUB_SHA" --prerelease --title "Triad for Android ${{ steps.v.outputs.version }}" \
               --notes "Install: open this page on your phone, download the APK, and open it (allow installing from your browser when asked)."
           fi

@@ -9,7 +9,7 @@ const write = (key: string, value: unknown) => { try { localStorage.setItem(key,
 
 /* ---------------- settings ---------------- */
 const SETTINGS = 'triad:main-settings'
-const defaults: MainSettings = { launchAtLogin: false, hotkeys: false, trackHistory: true, eq: [0, 0, 0, 0, 0, 0, 0, 0], eqEnabled: true, volume: 100, discord: false, discordClientId: '', backend: 'ytm' }
+const defaults: MainSettings = { launchAtLogin: false, hotkeys: false, trackHistory: true, eq: [0, 0, 0, 0, 0, 0, 0, 0], eqEnabled: true, volume: 100, discord: true, discordClientId: '', backend: 'ytm' }
 let cur: MainSettings | null = null
 export function getSettings(): MainSettings {
   if (!cur) cur = { ...defaults, ...read<Partial<MainSettings>>(SETTINGS, {}) }

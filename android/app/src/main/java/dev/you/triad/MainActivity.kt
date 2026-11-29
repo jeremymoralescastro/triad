@@ -102,6 +102,8 @@ class MainActivity : Activity() {
         ui.loadUrl(UI_URL)
         engine.loadUrl(YTM_URL)
 
+        DiscordBridge.attach(this)                        // Discord status (when this build includes Discord's SDK)
+
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFY)
         }
@@ -280,7 +282,7 @@ class MainActivity : Activity() {
         }
         @JavascriptInterface fun state(json: String) {
             val np = NowPlaying.parse(json) ?: return
-            main.post { PlaybackService.update(this@MainActivity, np) }
+            main.post { PlaybackService.update(this@MainActivity, np); DiscordBridge.update(np) }
         }
         @JavascriptInterface fun showLogin() { main.post { openLogin() } }
         @JavascriptInterface fun signOut() { main.post { doSignOut() } }
@@ -293,6 +295,8 @@ class MainActivity : Activity() {
         }
         @JavascriptInterface fun setStatusBar(light: Boolean) { /* the bars stay dark: the app draws its own background behind them */ }
         @JavascriptInterface fun log(msg: String) { Log.d(TAG, msg) }
+        @JavascriptInterface fun discordAvailable(): Boolean = DiscordBridge.available
+        @JavascriptInterface fun setDiscord(on: Boolean) { main.post { DiscordBridge.setEnabled(on) } }
         @JavascriptInterface fun appVersion(): String = this@MainActivity.appVersion()
     }
 

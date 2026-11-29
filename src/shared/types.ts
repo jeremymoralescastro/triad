@@ -134,6 +134,7 @@ export interface MainSettings {
   eqEnabled: boolean         // off = bypass (the curve is kept)
   discord: boolean           // show what you're listening to on Discord
   discordBuiltIn?: boolean   // set by main: Triad ships its own Discord app, no ID needed
+  discordAvailable?: boolean // Android: this build can show Discord status (it includes Discord's SDK)
   discordClientId: string    // your Discord application's ID
   backend?: Backend          // last used service
   scFull?: boolean           // SoundCloud's light mode didn't work here: always load the full page

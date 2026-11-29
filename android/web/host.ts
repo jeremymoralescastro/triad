@@ -203,11 +203,14 @@ ipcMain.on(CH.videoOpen, () => { /* music video pane: desktop only */ })
 ipcMain.on(CH.videoClose, () => {})
 
 const eqGains = () => { const c = getSettings(); return c.eqEnabled ? c.eq : c.eq.map(() => 0) }
-ipcMain.handle(CH.settingsGet, () => ({ ...getSettings(), discordBuiltIn: true }))
+const discordAvailable = () => { try { return !!native.discordAvailable?.() } catch { return false } }
+const applyDiscord = () => { try { native.setDiscord?.(getSettings().discord) } catch { /* ignore */ } }
+ipcMain.handle(CH.settingsGet, () => ({ ...getSettings(), discordBuiltIn: true, discordAvailable: discordAvailable() }))
 ipcMain.handle(CH.settingsSet, (_e, patch: Partial<MainSettings>) => {
   const next = setSettings(patch ?? {})
   if (patch?.eq || (patch && 'eqEnabled' in patch)) send({ type: 'eq', gains: eqGains() })
-  return { ...next, discordBuiltIn: true }
+  if (patch && 'discord' in patch) applyDiscord()
+  return { ...next, discordBuiltIn: true, discordAvailable: discordAvailable() }
 })
 
 ipcMain.handle(CH.aiStatus, () => aiStatus())
@@ -252,6 +255,7 @@ ipcMain.handle(CH.updateInstall, () => { if (upd.url) native.openExternal(upd.ur
 /* ================================================================ startup ================================================================ */
 function startup() {
   send({ type: 'eq', gains: eqGains() })
+  applyDiscord()
   const last = loadSession()
   if (last?.videoId && !state.videoId) {                 // reopen the last song, paused at the same spot
     holdSessionSaves()

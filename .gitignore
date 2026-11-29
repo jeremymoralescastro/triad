@@ -13,3 +13,4 @@ android/local.properties
 android/app/src/main/assets/ui
 android/app/src/main/assets/engine.js
 *.jks
+android/app/libs/

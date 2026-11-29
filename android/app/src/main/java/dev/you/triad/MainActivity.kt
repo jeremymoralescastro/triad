@@ -220,6 +220,9 @@ class MainActivity : Activity() {
                 val u = request.url
                 return !(u.scheme == "https" && ENGINE_HOSTS.containsMatchIn(u.host ?: ""))      // stay on YouTube / Google
             }
+            /** ad and tracking requests get an empty answer (desktop uses a full ad-blocking engine for this) */
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+                if (AdFilter.blocked(request.url)) AdFilter.empty() else null
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean = rendererGone("engine")
         }
         w.webChromeClient = object : WebChromeClient() {

@@ -110,6 +110,8 @@ function fromEngine(json: string) {
 
 function onEngineState(patch: Partial<PlayerState>) {
   if (!patch || typeof patch !== 'object') return
+  // while an ad is being skipped, keep showing the song (its time, artwork, title) instead of the ad's
+  if (patch.adActive) patch = { adActive: true, loggedIn: patch.loggedIn ?? state.loggedIn }
   state = { ...state, ...patch, backend: 'ytm', engineReady: true }
   trackListening(state)
   saveSession(state)

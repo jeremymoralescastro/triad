@@ -137,3 +137,15 @@ object CookieImport {
         return n
     }
 }
+
+/** Ad / tracking requests from the hidden YouTube Music page: answered with nothing, so no ad is fetched or shown. */
+object AdFilter {
+    private val hosts = Regex("""(^|\.)(doubleclick\.net|googlesyndication\.com|googleadservices\.com|googletagservices\.com|googletagmanager\.com|google-analytics\.com|imasdk\.googleapis\.com|adservice\.google\.[a-z.]+)$""")
+    private val paths = Regex("""^/(pagead/|api/stats/ads|get_midroll_info|ptracking|youtubei/v1/log_event|generate_204)""")
+    fun blocked(u: android.net.Uri): Boolean {
+        val host = u.host ?: return false
+        if (hosts.containsMatchIn(host)) return true
+        return (host.endsWith("youtube.com")) && paths.containsMatchIn(u.path ?: "")
+    }
+    fun empty() = WebResourceResponse("text/plain", "utf-8", 204, "No Content", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+}

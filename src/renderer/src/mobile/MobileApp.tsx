@@ -7,6 +7,7 @@ import { openAlbum, openArtist, openSongMenu, openTarget, toast, type View } fro
 import { cleanTitle } from '@/lib/title'
 import { Wallpaper } from '@/components/Wallpaper'
 import { Thumb } from '@/components/Thumb'
+import { hiRes } from '@/lib/art'
 import { SearchBox } from '@/components/SearchBox'
 import { PartyButton } from '@/components/PartyButton'
 import { HomeStats } from '@/components/HomeStats'
@@ -29,6 +30,15 @@ const greeting = () => {
   const h = new Date().getHours()
   return h < 5 ? 'Still up?' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'
 }
+
+/** which way the last skip went, so the new song's artwork slides in from the right side (next) or the left (previous) */
+let skipDir: 'next' | 'prev' | '' = ''
+let skipAt = 0
+window.ytm.onCommand?.((c) => {
+  if (c.type === 'next' || c.type === 'playTrack') { skipDir = 'next'; skipAt = Date.now() }
+  else if (c.type === 'previous') { skipDir = 'prev'; skipAt = Date.now() }
+})
+const slideClass = (base: string) => (Date.now() - skipAt < 4000 ? (skipDir === 'prev' ? 'slide-prev' : 'slide-next') : base)
 
 /** Screens that the Android back button should close, newest last (Now Playing, settings, sign-in). */
 const backHandlers: (() => void)[] = []
@@ -122,6 +132,10 @@ export function MobileApp() {
   const pageKey = top ? `${stack.length}:${top.name}:${top.name === 'artist' ? top.browseId ?? top.artistName : top.browseId}` : `tab:${tab}`
   const tabs = (wide ? [['home', 'Home', House], ['search', 'Search', SearchIcon]] : [['home', 'Home', House], ['search', 'Search', SearchIcon], ['library', 'Library', Library]]) as [Tab, string, typeof House][]
   const tabIndex = Math.max(0, tabs.findIndex(([k]) => k === tab))
+
+  // keep "what plays next" loaded (and its artwork downloaded), so pressing Next shows the next song instantly
+  const { next } = useUpcoming()
+  useEffect(() => { if (next?.thumbnail) for (const px of [160, 1080]) { const i = new Image(); i.referrerPolicy = 'no-referrer'; i.src = hiRes(next.thumbnail, px) } }, [next?.thumbnail])
 
   return (
     <div className="relative flex h-full flex-col">
@@ -287,14 +301,14 @@ function MiniPlayer({ onOpen }: { onOpen: (pane: Pane) => void }) {
   const pct = s.duration ? Math.min(100, (live / s.duration) * 100) : 0
   const stop = (f: () => void) => (e: { stopPropagation(): void }) => { e.stopPropagation(); f() }
   return (
-    <div className="mini-in relative z-10 mx-2 mb-1 shrink-0 safe-x">
+    <div className="mini-in relative z-10 mb-1 shrink-0 px-2 safe-x">
       <div role="button" tabIndex={0} onClick={() => onOpen('song')} aria-label="Open Now Playing" {...drag}
         style={{ transform: dx ? `translateX(${dx}px)` : undefined, transition: dx ? 'none' : undefined }}
         className={`mini glass relative flex h-[66px] items-center gap-3 overflow-hidden rounded-[22px] pl-2 pr-1 ${nudge === 'next' ? 'nudge-left' : nudge === 'prev' ? 'nudge-right' : ''}`}>
-        <span key={s.artwork ?? 'none'} className="art-in size-[50px] shrink-0 overflow-hidden rounded-[14px] bg-hover shadow-[0_4px_14px_rgba(0,0,0,.45)]"><Thumb src={s.artwork} hires={160} /></span>
+        <span key={s.artwork ?? 'none'} className={`${slideClass('art-in')} size-[50px] shrink-0 overflow-hidden rounded-[14px] bg-hover shadow-[0_4px_14px_rgba(0,0,0,.45)]`}><Thumb src={s.artwork} hires={160} /></span>
         <span key={s.videoId ?? 'none'} className="now-in min-w-0 flex-1">
-          <span className="block truncate text-[15px] font-semibold">{s.adActive ? 'Skipping an ad…' : cleanTitle(s.title, s.artist) || 'Nothing playing'}</span>
-          <span className="block truncate text-[12.5px] text-mute">{s.artist}</span>
+          <span className="block truncate text-[15px] font-semibold">{cleanTitle(s.title, s.artist) || 'Nothing playing'}</span>
+          <span className="block truncate text-[12.5px] text-mute">{s.adActive ? 'Skipping an ad…' : s.artist}</span>
         </span>
         <button onClick={stop(() => cmd({ type: 'like' }))} aria-label="Like" aria-pressed={liked}
           className={`tap grid size-10 shrink-0 place-items-center rounded-full ${liked ? 'text-accent' : 'text-white/70'}`}>
@@ -350,7 +364,7 @@ function NowPlaying({ pane, setPane, onClose, wide }: { pane: Pane; setPane: (p:
         {/* artwork (phone: only on the Song tab; wide: always, on the left) */}
         {(wide || current === 'song') && (
           <div className={`flex min-h-0 items-center justify-center ${wide ? 'w-[44%] shrink-0 py-6' : 'flex-1 py-3'}`} {...(wide ? {} : drag)}>
-            <div key={s.videoId ?? 'none'} className={`art-big aspect-square max-h-full w-full max-w-[460px] overflow-hidden rounded-[30px] bg-hover ${s.paused ? 'art-paused' : ''}`}>
+            <div key={s.videoId ?? 'none'} className={`art-big ${slideClass('')} aspect-square max-h-full w-full max-w-[460px] overflow-hidden rounded-[30px] bg-hover ${s.paused ? 'art-paused' : ''}`}>
               <Thumb src={s.artwork} hires={1080} />
             </div>
           </div>
@@ -369,8 +383,8 @@ function NowPlaying({ pane, setPane, onClose, wide }: { pane: Pane; setPane: (p:
             <div className="flex items-center gap-3 pt-2">
               {current !== 'song' && !wide && <span className="size-12 shrink-0 overflow-hidden rounded-xl bg-hover"><Thumb src={s.artwork} hires={160} /></span>}
               <div key={s.videoId ?? 'none'} className="now-in min-w-0 flex-1">
-                <div className="truncate text-[23px] font-extrabold leading-tight tracking-tight">{s.adActive ? 'Skipping an ad…' : cleanTitle(s.title, s.artist) || 'Nothing playing'}</div>
-                {s.artist && <button onClick={() => { openArtist({ name: s.artist }); close() }} className="max-w-full truncate text-[16px] text-white/65">{s.artist}</button>}
+                <div className="truncate text-[23px] font-extrabold leading-tight tracking-tight">{cleanTitle(s.title, s.artist) || 'Nothing playing'}</div>
+                {s.adActive ? <div className="text-[15px] text-white/55">Skipping an ad…</div> : s.artist && <button onClick={() => { openArtist({ name: s.artist }); close() }} className="max-w-full truncate text-[16px] text-white/65">{s.artist}</button>}
               </div>
               <button onClick={() => cmd({ type: 'like' })} aria-label="Like" aria-pressed={s.likeStatus === 'LIKE'}
                 className={`tap grid size-11 shrink-0 place-items-center rounded-full ${s.likeStatus === 'LIKE' ? 'text-accent' : 'text-white/70'}`}>

@@ -3,6 +3,8 @@ import { Check, Heart, Pause, Play, Plus, Search, Shuffle } from 'lucide-react'
 import { usePlayer } from '@/lib/store'
 import { useIsCurrent } from '@/components/PlayFab'
 import { useRpc } from '@/lib/useRpc'
+import { ShelfSkeleton } from '@/components/Skeleton'
+import { isAndroid } from '@/lib/platform'
 import { Shelves } from '@/components/Shelves'
 import { Thumb } from '@/components/Thumb'
 import type { Item } from '@shared/types'
@@ -54,7 +56,7 @@ export function PlaylistView({ view, onOpen }: { view: PV; onOpen: (it: Item) =>
 
   return (
     <>
-      <div className="-mx-6 -mt-6 flex items-end gap-6 px-6 pb-6 pt-8">
+      <div data-hero className="-mx-6 -mt-6 flex items-end gap-6 px-6 pb-6 pt-8">
         <div className="grid size-[200px] shrink-0 place-items-center overflow-hidden rounded-xl bg-gradient-to-br from-accent to-brand shadow-[0_8px_40px_rgba(0,0,0,.5)]">
           {view.thumbnail ? <Thumb src={view.thumbnail} />
             : <Heart size={64} fill="white" className="text-white/90" />}
@@ -85,7 +87,7 @@ export function PlaylistView({ view, onOpen }: { view: PV; onOpen: (it: Item) =>
         )}
       </div>
 
-      {loading && !data && <p className="text-mute">Loading…</p>}
+      {loading && !data && (isAndroid ? <ShelfSkeleton /> : <p className="text-mute">Loading…</p>)}
       {error && <p className="rounded-xl bg-hover p-4 text-[14px]">Couldn’t load this: {error}</p>}
       {data && <Shelves shelves={shelves} onOpen={onOpen} playlist={editable ? { id: view.playlistId ?? view.browseId, canMove: !q, reload: () => setNonce((n) => n + 1) } : undefined} />}
       {data && editable && !/LM$/.test(view.playlistId ?? view.browseId) && (

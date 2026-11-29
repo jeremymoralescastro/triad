@@ -18,6 +18,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
+import android.view.WindowManager
 import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
@@ -113,23 +114,45 @@ class MainActivity : Activity() {
     private fun edgeToEdge() {
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
+        if (Build.VERSION.SDK_INT >= 28) {             // use the space beside the camera too
+            val a = window.attributes
+            a.layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30) WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            window.attributes = a
+        }
         if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
         else window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
     }
 
-    /** keep the UI clear of the status bar, navigation bar and keyboard */
+    /**
+     * The app draws behind the status bar, camera cut-out and navigation bar (no black band at the top). The page gets the size of
+     * those areas as CSS variables (--sat/--sar/--sab/--sal) and keeps its buttons clear of them; the keyboard pushes the page up.
+     */
+    private var safe = intArrayOf(0, 0, 0, 0)            // top, right, bottom, left in pixels
     private fun applyInsets() {
         root.setOnApplyWindowInsetsListener { v, insets ->
+            var keyboard = 0
             if (Build.VERSION.SDK_INT >= 30) {
-                val i = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime() or WindowInsets.Type.displayCutout())
-                v.setPadding(i.left, i.top, i.right, i.bottom)
+                val s = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                val ime = insets.getInsets(WindowInsets.Type.ime())
+                safe = intArrayOf(s.top, s.right, s.bottom, s.left)
+                if (ime.bottom > s.bottom) { keyboard = ime.bottom; safe[2] = 0 }
             } else {
                 @Suppress("DEPRECATION")
-                v.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop, insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
+                safe = intArrayOf(insets.systemWindowInsetTop, insets.systemWindowInsetRight, insets.systemWindowInsetBottom, insets.systemWindowInsetLeft)
             }
+            v.setPadding(0, 0, 0, keyboard)
+            login?.setPadding(safe[3], safe[0], safe[1], safe[2])
+            sendInsets()
             insets
         }
         root.requestApplyInsets()
+    }
+    private fun sendInsets() {
+        val d = resources.displayMetrics.density
+        val css = safe.map { Math.round(it / d) }
+        callUi("window.__triadNative&&window.__triadNative.insets(${css[0]},${css[1]},${css[2]},${css[3]})")
     }
 
     /* ------------------------------------------------------------------ the two pages ------------------------------------------------------------------ */
@@ -156,6 +179,7 @@ class MainActivity : Activity() {
             }
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
                 request.url.host != ASSET_HOST                       // the UI never navigates away; links go through openExternal
+            override fun onPageFinished(view: WebView, url: String?) { sendInsets() }
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean = rendererGone("ui")
         }
         w.webChromeClient = object : WebChromeClient() {
@@ -177,7 +201,6 @@ class MainActivity : Activity() {
         s.mediaPlaybackRequiresUserGesture = false        // songs start without a tap on the hidden page
         s.allowFileAccess = false
         s.allowContentAccess = false
-        s.blockNetworkImage = true                        // nobody sees this page: don't download its pictures
         s.setSupportMultipleWindows(false)
         s.userAgentString = desktopUserAgent(WebSettings.getDefaultUserAgent(this))
         w.addJavascriptInterface(EngineBridge(), "TriadEngine")
@@ -187,10 +210,8 @@ class MainActivity : Activity() {
         }
         w.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
-                if (Uri.parse(url ?: "").host == "music.youtube.com") {
-                    callUi("window.__triadNative&&window.__triadNative.engineLoading(${q(url)})")
-                    if (!docStartScript) view.evaluateJavascript(engineScript, null)     // older WebView: inject as early as we can
-                }
+                // older WebView without document-start scripts: inject as early as we can (the page itself reports when it's ready)
+                if (!docStartScript && Uri.parse(url ?: "").host == "music.youtube.com") view.evaluateJavascript(engineScript, null)
             }
             override fun onPageFinished(view: WebView, url: String?) {
                 if (!docStartScript && Uri.parse(url ?: "").host == "music.youtube.com") view.evaluateJavascript(engineScript, null)
@@ -332,6 +353,7 @@ class MainActivity : Activity() {
         }
         box.addView(w, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(box, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        box.setPadding(safe[3], safe[0], safe[1], safe[2])
         login = box
         loginWeb = w
         w.loadUrl(LOGIN_URL)

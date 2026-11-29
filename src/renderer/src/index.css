@@ -255,15 +255,113 @@ input[type="range"].hue-slider::-webkit-slider-thumb { -webkit-appearance: none;
 /* ================= Android app (the page sets <html class="android">; nothing here affects desktop) ================= */
 .android body { overscroll-behavior: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 .android ::-webkit-scrollbar { width: 0; height: 0 }
-/* sliders: always show the thumb (there's no hover on a touch screen) and give fingers more to grab */
-.android input[type="range"].slider { height: 28px; }
-.android input[type="range"].slider::-webkit-slider-thumb { opacity: 1; width: 14px; height: 14px; margin-top: -5px; }
+.android .scroll-area { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+
+/* the app draws behind the status bar / camera cut-out / navigation bar; Android passes their sizes in (--sat/--sar/--sab/--sal) */
+.safe-top { padding-top: calc(var(--sat, 0px) + 8px); }
+.safe-bottom { padding-bottom: var(--sab, 0px); }
+.safe-x { margin-left: var(--sal, 0px); margin-right: var(--sar, 0px); }
+.android [role="dialog"][aria-label="Settings"] { max-height: calc(100% - var(--sat, 0px) - var(--sab, 0px) - 16px); }
+
+/* smoothness: phones pay a lot for live background blur, so the glass is drawn without it (the artwork wash still shows through) */
+.android .glass, .android .lens, .android .blue-glass { -webkit-backdrop-filter: none; backdrop-filter: none; }
+.android[data-theme='glass'] .glass { background: linear-gradient(160deg, rgba(255,255,255,.085), rgba(255,255,255,.02)), rgba(12,14,20,.66); box-shadow: inset 0 1px 0 rgba(255,255,255,.16), 0 12px 30px rgba(0,0,0,.35); }
+.android[data-theme='glass'] .menu-pop { -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+
+/* touch feedback: everything you can press gives a little */
+.android button, .android [role="row"], .android [role="button"] { transition: scale .14s cubic-bezier(.2,.8,.2,1), background-color .2s, color .2s, opacity .2s; }
+.android button:active:not(:disabled), .android [role="button"]:active { scale: .95; }
+.android [role="row"]:active { scale: .985; background-color: rgba(255,255,255,.07); }
+.tap:active { scale: .9 !important; }
+
+/* sliders: always show the thumb (no hover on a touch screen) and give fingers more to grab */
+.android input[type="range"].slider { height: 30px; }
+.android input[type="range"].slider::-webkit-slider-thumb { opacity: 1; width: 15px; height: 15px; margin-top: -5.5px; box-shadow: 0 1px 6px rgba(0,0,0,.4); }
 .android .np-scrub { font-size: 12px; }
 .android .np-scrub input[type="range"].slider::-webkit-slider-runnable-track { height: 4px; }
-/* track lists: # · title · duration (no album column on a phone) */
-.android [role="table"] [role="row"] { grid-template-columns: 28px minmax(0, 1fr) 44px; gap: 10px; padding-left: 4px; padding-right: 4px; }
+
+/* track lists: # · title · duration (no album column on a phone), rows rise in one after another */
+.android [role="table"] [role="row"] { grid-template-columns: 26px minmax(0, 1fr) 44px; gap: 10px; padding-left: 2px; padding-right: 2px; border-radius: 14px; }
 .android [role="table"] [role="row"] > :nth-child(3) { display: none; }
-/* Now Playing / sign-in sheets slide up */
-@keyframes np-in { from { transform: translateY(40px); opacity: 0 } to { transform: none; opacity: 1 } }
-.np-in { animation: np-in .32s cubic-bezier(.2,.8,.2,1) both; }
-@media (prefers-reduced-motion: reduce) { .np-in { animation: none } }
+@keyframes rise { from { opacity: 0; transform: translateY(10px) } to { opacity: 1; transform: none } }
+.android [role="table"] > div > [role="row"] { animation: rise .38s cubic-bezier(.2,.8,.2,1) backwards; }
+.android section .grid > button { animation: rise .42s cubic-bezier(.2,.8,.2,1) backwards; border-radius: 18px; }
+.android [role="table"] > div > [role="row"]:nth-child(2), .android section .grid > button:nth-child(2) { animation-delay: 30ms }
+.android [role="table"] > div > [role="row"]:nth-child(3), .android section .grid > button:nth-child(3) { animation-delay: 60ms }
+.android [role="table"] > div > [role="row"]:nth-child(4), .android section .grid > button:nth-child(4) { animation-delay: 90ms }
+.android [role="table"] > div > [role="row"]:nth-child(5), .android section .grid > button:nth-child(5) { animation-delay: 120ms }
+.android [role="table"] > div > [role="row"]:nth-child(6), .android section .grid > button:nth-child(6) { animation-delay: 150ms }
+.android [role="table"] > div > [role="row"]:nth-child(7), .android section .grid > button:nth-child(7) { animation-delay: 180ms }
+.android [role="table"] > div > [role="row"]:nth-child(n+8), .android section .grid > button:nth-child(n+8) { animation-delay: 210ms }
+
+/* album / playlist / artist header: stacked and centred on a phone */
+.android [data-hero] { flex-direction: column; align-items: center; text-align: center; margin: 0 0 6px; padding: 10px 0 14px; gap: 18px; }
+.android [data-hero] > :first-child { width: min(60vw, 250px); height: min(60vw, 250px); border-radius: 22px; box-shadow: 0 22px 50px rgba(0,0,0,.55); animation: hero-in .5s cubic-bezier(.2,.8,.2,1) backwards; }
+.android [data-hero] > :first-child.rounded-full { border-radius: 9999px; }
+.android [data-hero] h1 { font-size: 27px; line-height: 1.12; -webkit-line-clamp: 3; }
+.android [data-hero] + div { justify-content: center; }
+@keyframes hero-in { from { opacity: 0; transform: scale(.9) } to { opacity: 1; transform: none } }
+
+/* page changes */
+@keyframes pg-push { from { opacity: 0; transform: translateX(36px) } to { opacity: 1; transform: none } }
+@keyframes pg-pop { from { opacity: 0; transform: translateX(-36px) } to { opacity: 1; transform: none } }
+@keyframes pg-tab { from { opacity: 0; transform: translateY(8px) } to { opacity: 1; transform: none } }
+.pg-push { animation: pg-push .34s cubic-bezier(.2,.8,.2,1) backwards; }
+.pg-pop { animation: pg-pop .34s cubic-bezier(.2,.8,.2,1) backwards; }
+.pg-tab { animation: pg-tab .3s cubic-bezier(.2,.8,.2,1) backwards; }
+.title-in { animation: pg-tab .35s cubic-bezier(.2,.8,.2,1) backwards; }
+
+/* bottom tabs: a soft pill slides to the one you're on */
+.nav-pill { left: 0; background: rgba(255,255,255,.08); transition: transform .38s cubic-bezier(.2,.9,.25,1.1), opacity .3s; }
+
+/* mini player */
+@keyframes mini-in { from { opacity: 0; transform: translateY(24px) scale(.96) } to { opacity: 1; transform: none } }
+.mini-in { animation: mini-in .45s cubic-bezier(.2,.8,.2,1) backwards; }
+.mini { transition: transform .32s cubic-bezier(.2,.8,.2,1); }
+@keyframes nudge-left { 0% { transform: none } 40% { transform: translateX(-26px) } 100% { transform: none } }
+@keyframes nudge-right { 0% { transform: none } 40% { transform: translateX(26px) } 100% { transform: none } }
+.nudge-left { animation: nudge-left .32s cubic-bezier(.2,.8,.2,1); }
+.nudge-right { animation: nudge-right .32s cubic-bezier(.2,.8,.2,1); }
+@keyframes art-in { from { opacity: 0; transform: scale(.82) } to { opacity: 1; transform: none } }
+.art-in { animation: art-in .4s cubic-bezier(.2,.9,.3,1.2) backwards; }
+@keyframes heart-pop { 0% { transform: scale(1) } 35% { transform: scale(1.35) } 70% { transform: scale(.92) } 100% { transform: scale(1) } }
+.heart-pop { animation: heart-pop .42s cubic-bezier(.2,.8,.2,1); }
+@keyframes icon-swap { from { opacity: 0; transform: scale(.6) rotate(-20deg) } to { opacity: 1; transform: none } }
+.icon-swap { display: grid; animation: icon-swap .24s cubic-bezier(.2,.9,.3,1.3) backwards; }
+
+/* Now Playing sheet */
+@keyframes np-in { from { transform: translateY(100%); border-radius: 32px } to { transform: none; border-radius: 0 } }
+@keyframes np-out { from { transform: translateY(var(--np-y, 0px)) } to { transform: translateY(100%); border-radius: 32px } }
+.np-in { animation: np-in .42s cubic-bezier(.2,.9,.25,1) backwards; }
+.np-out { animation: np-out .26s cubic-bezier(.4,0,1,1) forwards; }
+.np { transition: transform .32s cubic-bezier(.2,.8,.2,1), border-radius .32s; will-change: transform; }
+.wash { image-rendering: auto; filter: saturate(1.2); }
+.art-big { box-shadow: 0 30px 70px rgba(0,0,0,.6); transition: transform .55s cubic-bezier(.2,.9,.25,1.15), box-shadow .55s; animation: art-in .5s cubic-bezier(.2,.9,.3,1.1) backwards; }
+.art-big.art-paused { transform: scale(.86); box-shadow: 0 16px 40px rgba(0,0,0,.45); }
+.play-big { box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+.np-tool svg { width: 22px; height: 22px; }
+@keyframes pane-in { from { opacity: 0; transform: translateY(14px) } to { opacity: 1; transform: none } }
+.pane-in { animation: pane-in .32s cubic-bezier(.2,.8,.2,1) backwards; }
+.q-row { animation: rise .36s cubic-bezier(.2,.8,.2,1) backwards; }
+.np-lyrics aside { background: transparent !important; border: 0 !important; box-shadow: none !important; border-radius: 0 !important; }
+.np-lyrics aside > h2 { display: none; }
+.np-lyrics aside > div { padding-left: 2px; padding-right: 2px; }
+
+/* pop-ups and sheets */
+@keyframes pop-in { from { opacity: 0; transform: scale(.92) translateY(-6px) } to { opacity: 1; transform: none } }
+.pop-in { animation: pop-in .22s cubic-bezier(.2,.9,.3,1.2) backwards; }
+@keyframes fade-in { from { opacity: 0 } to { opacity: 1 } }
+.fade-in { animation: fade-in .25s ease backwards; }
+@keyframes sheet-in { from { transform: translateY(100%) } to { transform: none } }
+.sheet-in { animation: sheet-in .38s cubic-bezier(.2,.9,.25,1) backwards; }
+.android .menu-pop { animation: pop-in .2s cubic-bezier(.2,.9,.3,1.2) backwards; }
+.android .menu-pop.sheet-in { animation: sheet-in .38s cubic-bezier(.2,.9,.25,1) backwards; }
+
+/* loading placeholders */
+@keyframes skel { from { background-position: 120% 0 } to { background-position: -120% 0 } }
+.skel { background: linear-gradient(100deg, rgba(255,255,255,.06) 30%, rgba(255,255,255,.14) 50%, rgba(255,255,255,.06) 70%) 0 0 / 250% 100%; animation: skel 1.3s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .pg-push, .pg-pop, .pg-tab, .title-in, .mini-in, .art-in, .heart-pop, .icon-swap, .np-in, .pane-in, .q-row, .pop-in, .fade-in, .sheet-in, .skel,
+  .android [role="table"] > div > [role="row"], .android section .grid > button, .android [data-hero] > :first-child { animation: none !important; }
+}

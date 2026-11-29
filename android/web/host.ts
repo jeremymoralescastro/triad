@@ -50,21 +50,20 @@ const toEngine = (channel: string, ...args: unknown[]) => {
 }
 const send = (cmd: Command) => toEngine(CH.engineCommand, cmd)
 
-let lastHello = { url: '', at: 0 }
-function engineHello(url = '') {
-  lastHello = { url, at: Date.now() }
+let currentPage = ''
+function engineHello(page = '') {
+  currentPage = page
   engineReady = true
   clearTimeout(readyFallback)
   for (const m of outbox.splice(0)) native.toEngine(m)
   for (const [id, p] of pending) if (READ_ONLY.has(p.method)) toEngine(CH.engineRpc, { id, method: p.method, args: p.args })   // asked while the page was changing: ask again
   if (!everReady) { everReady = true; startup() }
 }
-function engineLoading(url?: string) {
-  // Kotlin reports the load start; if the new page already said hello (the two can arrive in either order), it's ready
-  if (url && url === lastHello.url && Date.now() - lastHello.at < 4000) return
+/** the engine page is going away (or a reload was started from here): hold messages until the next page says hello */
+function engineLoading() {
   engineReady = false
   clearTimeout(readyFallback)
-  readyFallback = setTimeout(() => { if (!engineReady) { log('[host] engine never said hello; sending anyway'); engineHello() } }, 20_000)
+  readyFallback = setTimeout(() => { if (!engineReady) { log('[host] engine never said hello; sending anyway'); engineHello(currentPage) } }, 10_000)
 }
 
 /* ---- request/response with the engine (search, home, library …) ---- */
@@ -80,13 +79,15 @@ ipcMain.handle(CH.rpc, (_e, method: RpcMethod, args: unknown) => new Promise((re
 
 /* ---- engine → host ---- */
 type FromEngine =
-  | { kind: 'hello'; url?: string }
+  | { kind: 'hello'; page?: string; url?: string }
+  | { kind: 'bye'; page?: string }
   | { kind: 'msg'; ch: string; args: any[] }
   | { kind: 'invoke'; id: number; ch: string; args: any[] }
 function fromEngine(json: string) {
   let m: FromEngine
   try { m = JSON.parse(json) } catch { return }
-  if (m.kind === 'hello') return engineHello(m.url)
+  if (m.kind === 'hello') return engineHello(m.page)
+  if (m.kind === 'bye') { if (!m.page || m.page === currentPage) engineLoading(); return }
   if (m.kind === 'invoke') {                                       // the engine asking us something (only settings today)
     const reply = (ok: boolean, value?: unknown, error?: string) => native.toEngine(JSON.stringify({ kind: 'reply', id: m.id, ok, value, error }))
     if (m.ch === CH.settingsGet) reply(true, getSettings())
@@ -249,6 +250,11 @@ window.__triadNative = {
   media,
   loginDone,
   settle,                                                  // answers to fetch / importCookies
+  /** the status bar / camera cut-out / navigation bar sizes, in CSS pixels: the page keeps its buttons clear of them */
+  insets: (top: number, right: number, bottom: number, left: number) => {
+    const r = document.documentElement.style
+    r.setProperty('--sat', `${top}px`); r.setProperty('--sar', `${right}px`); r.setProperty('--sab', `${bottom}px`); r.setProperty('--sal', `${left}px`)
+  },
   /** Android back button: true = the UI handled it (closed a panel, went back a page) */
   back: (): boolean => { try { return !!window.__triadBack?.() } catch { return false } }
 }

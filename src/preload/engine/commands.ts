@@ -58,7 +58,7 @@ async function fastLoad(path: string, videoId: string): Promise<boolean> {
     await new Promise((r) => setTimeout(r, 120))
     const d = await inMain<{ id: string; title: string } | null>(`(() => { const p = document.querySelector('#movie_player'); const d = p && p.getVideoData && p.getVideoData(); return d ? { id: d.video_id, title: d.title } : null })()`).catch(() => null)
     const v = video()
-    if (d && d.id === videoId && v && !v.paused && v.currentTime > 0 && navigator.mediaSession.metadata?.title === d.title) {
+    if (d && d.id === videoId && v && !v.paused && v.currentTime > 0 && (navigator.mediaSession?.metadata?.title ?? d.title) === d.title) {
       log(`fast switch → ${videoId} in ${Date.now() - t0}ms`)
       return true
     }

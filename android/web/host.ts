@@ -108,10 +108,20 @@ function fromEngine(json: string) {
   }
 }
 
+let staleSince = 0
 function onEngineState(patch: Partial<PlayerState>) {
   if (!patch || typeof patch !== 'object') return
   // while an ad is being skipped, keep showing the song (its time, artwork, title) instead of the ad's
   if (patch.adActive) patch = { adActive: true, loggedIn: patch.loggedIn ?? state.loggedIn }
+  // On a song change YouTube Music switches the video first and updates the song info a moment later. Until it does, the "new"
+  // song still has the old title / artwork / 0:00: wait for the real info instead of flashing the old song as the new one.
+  if (patch.videoId && state.videoId && patch.videoId !== state.videoId && patch.title && patch.title === state.title) {
+    staleSince ||= Date.now()
+    if (Date.now() - staleSince < 4000) {
+      const { videoId: _v, title: _t, artist: _a, album: _al, albumId: _ai, artwork: _w, likeStatus: _l, currentTime: _c, duration: _d, paused: _p, ...rest } = patch
+      patch = rest
+    }
+  } else staleSince = 0
   state = { ...state, ...patch, backend: 'ytm', engineReady: true }
   trackListening(state)
   saveSession(state)

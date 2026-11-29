@@ -115,7 +115,9 @@ export function LyricsPanel({ embedded = false }: { embedded?: boolean } = {}) {
       <div ref={scroller} onWheel={() => { manualUntil.current = Date.now() + 4000 }} onTouchMove={() => { manualUntil.current = Date.now() + 4000 }}
         className="lyric-fade relative min-h-0 flex-1 select-text overflow-y-auto px-5 pb-20 pt-2">
         {status === 'idle' ? <p className="text-[14px] text-mute">Play a song to see its lyrics.</p>
-          : status === 'loading' ? <p className="text-[14px] text-mute">Finding lyrics…</p>
+          : status === 'loading' ? (embedded
+            ? <div aria-label="Finding lyrics" className="flex flex-col gap-4 py-[18%]">{[78, 62, 88, 54, 70, 46].map((w, i) => <div key={i} className="skel h-5 rounded-full" style={{ width: `${w}%`, opacity: 1 - i * 0.12 }} />)}</div>
+            : <p className="text-[14px] text-mute">Finding lyrics…</p>)
           : !data ? <p className="text-[14px] text-mute">No lyrics found for this song.</p>
           : (<>
               {showSynced ? (

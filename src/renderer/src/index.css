@@ -340,7 +340,10 @@ input[type="range"].hue-slider::-webkit-slider-thumb { -webkit-appearance: none;
 .np-in { animation: np-in .42s cubic-bezier(.2,.9,.25,1) backwards; }
 .np-out { animation: np-out .26s cubic-bezier(.4,0,1,1) forwards; }
 .np { transition: transform .32s cubic-bezier(.2,.8,.2,1), border-radius .32s; will-change: transform; }
-.wash { image-rendering: auto; filter: saturate(1.2); }
+.wash { image-rendering: auto; filter: saturate(1.2); opacity: 0; transition: opacity .9s cubic-bezier(.4,0,.2,1); }
+.wash[data-on="1"] { opacity: .7; }
+/* lyrics: the new song's lines fade up instead of popping in */
+.np-lyrics aside > div > div, .np-lyrics aside > div > p { animation: pane-in .45s cubic-bezier(.2,.8,.2,1) backwards; }
 .art-big { box-shadow: 0 30px 70px rgba(0,0,0,.6); transition: transform .55s cubic-bezier(.2,.9,.25,1.15), box-shadow .55s; animation: art-in .5s cubic-bezier(.2,.9,.3,1.1) backwards; }
 .art-big.art-paused { transform: scale(.86); box-shadow: 0 16px 40px rgba(0,0,0,.45); }
 .art-big.slide-next { animation: slide-next .45s cubic-bezier(.2,.85,.25,1) backwards; }

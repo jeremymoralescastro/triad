@@ -136,6 +136,11 @@ export function MobileApp() {
   // keep "what plays next" loaded (and its artwork downloaded), so pressing Next shows the next song instantly
   const { next } = useUpcoming()
   useEffect(() => { if (next?.thumbnail) for (const px of [160, 1080]) { const i = new Image(); i.referrerPolicy = 'no-referrer'; i.src = hiRes(next.thumbnail, px) } }, [next?.thumbnail])
+  useEffect(() => {                                              // and its lyrics, so they're there the moment it starts
+    if (!next?.title) return
+    const t = setTimeout(() => { window.ytm.lyrics({ title: next.title, artist: next.artist }).catch(() => {}) }, 2500)
+    return () => clearTimeout(t)
+  }, [next?.videoId])
 
   return (
     <div className="relative flex h-full flex-col">
@@ -433,22 +438,39 @@ function RepeatButton() {
   )
 }
 
-/** The current artwork as a soft, blurred background (drawn small once and scaled up: cheap to show and to animate). */
-function ArtWash({ src }: { src: string | null }) {
+/** The current artwork as a soft, blurred background. Each artwork is drawn small once (cheap) and the new one cross-fades in. */
+function WashLayer({ img, on }: { img: HTMLImageElement; on: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     const c = ref.current, ctx = c?.getContext('2d')
     if (!c || !ctx) return
-    if (!src) { ctx.clearRect(0, 0, c.width, c.height); return }
+    ctx.filter = 'blur(4px) saturate(1.6)'
+    try { ctx.drawImage(img, -8, -8, c.width + 16, c.height + 16) } catch { /* ignore */ }
+  }, [img])
+  return <canvas ref={ref} width={40} height={40} className="wash absolute -inset-[20%] size-[140%]" data-on={on ? 1 : 0} />
+}
+function ArtWash({ src }: { src: string | null }) {
+  const [layers, setLayers] = useState<{ id: number; img: HTMLImageElement; on: boolean }[]>([])
+  const n = useRef(0)
+  useEffect(() => {
+    if (!src) return
+    let live = true
     const img = new Image()
     img.crossOrigin = 'anonymous'
     img.referrerPolicy = 'no-referrer'
-    img.onload = () => { ctx.filter = 'blur(4px) saturate(1.6)'; ctx.clearRect(0, 0, c.width, c.height); try { ctx.drawImage(img, -8, -8, c.width + 16, c.height + 16) } catch { /* ignore */ } }
+    img.onload = () => {
+      if (!live) return
+      const id = ++n.current
+      setLayers((l) => [...l.slice(-2), { id, img, on: false }])
+      requestAnimationFrame(() => requestAnimationFrame(() => live && setLayers((l) => l.map((x) => ({ ...x, on: x.id === id })))))
+      setTimeout(() => setLayers((l) => l.filter((x) => x.on || x.id > id)), 1200)
+    }
     img.src = src
+    return () => { live = false }
   }, [src])
   return (
     <div aria-hidden className="pointer-events-none absolute inset-0">
-      <canvas ref={ref} width={40} height={40} className="wash absolute -inset-[20%] size-[140%] opacity-70" />
+      {layers.map((l) => <WashLayer key={l.id} img={l.img} on={l.on} />)}
       <div className="absolute inset-0 bg-gradient-to-b from-black/25 via-black/50 to-black/90" />
     </div>
   )

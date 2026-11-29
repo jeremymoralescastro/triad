@@ -65,19 +65,19 @@ function optimistic(cmd: Command) {
     case 'playTrack': {
       const m = window.ytm.trackMeta?.(cmd.videoId)
       if (!m) return hold('paused', false, 6000)
-      return showTrack({ videoId: cmd.videoId, title: m.title, artist: m.artist, artwork: m.thumbnail ?? null, duration: secs(m.duration) }, (n) => n.videoId === cmd.videoId, 6000)
+      return showTrack({ videoId: cmd.videoId, title: m.title, artist: m.artist, artwork: m.thumbnail ?? null, duration: secs(m.duration) }, (n) => n.videoId === cmd.videoId, 9000)
     }
     case 'next': {
       if (s.repeat === 'ONE') return hold('currentTime', 0, 1500)
       const q = s.userQueue[0] ?? (s.shuffle ? null : window.ytm.upcoming?.()[0])
       if (!q) return hold('paused', false, 3000)
       const old = s.videoId
-      return showTrack({ videoId: q.videoId, title: q.title, artist: q.artist, artwork: q.thumbnail ?? null, duration: 0 }, (n) => n.videoId !== old, 3000)
+      return showTrack({ videoId: q.videoId, title: q.title, artist: q.artist, artwork: q.thumbnail ?? null, duration: 0 }, (n) => n.videoId !== old, 8000)      // held until the player really moved on (a wrong guess is replaced then)
     }
     case 'previous': {
       if (s.currentTime > 3 || !history.length) return hold('currentTime', 0, 1500, (n) => n.currentTime < 1.5)
       const m = history[history.length - 1], old = s.videoId
-      return showTrack(m, (n) => n.videoId !== old, 3000)
+      return showTrack(m, (n) => n.videoId !== old, 8000)
     }
   }
 }

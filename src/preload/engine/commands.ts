@@ -223,8 +223,11 @@ export function modeTick(v: HTMLVideoElement | null) {
 export function applyResume(v: HTMLVideoElement | null) {
   const raw = sessionStorage.getItem(RESUME_KEY)
   if (!raw) return
-  const r = JSON.parse(raw) as { videoId: string; seconds: number; at: number; seeked: boolean }
-  const finish = (why: string) => { sessionStorage.removeItem(RESUME_KEY); if (v) v.muted = false; log(`resume ${why}`) }
+  const r = JSON.parse(raw) as { videoId: string; seconds: number; at: number; seeked: boolean; play?: boolean }
+  const finish = (why: string) => {
+    sessionStorage.removeItem(RESUME_KEY); if (v) v.muted = false; log(`resume ${why}`)
+    if (r.play && v && v.paused) v.play().catch(() => {})            // reopened from the widget's play button: carry on playing
+  }
   if (Date.now() - r.at > 20_000) return finish('timed out')
   if (!v || curVideoId() !== r.videoId) return
   v.muted = true                                   // no blip of sound while we get into position
@@ -380,7 +383,7 @@ export async function runCommand(cmd: Command) {
     case 'fx': return applyFx({ reverb: Math.max(0, Math.min(1, cmd.reverb)), flanger: Math.max(0, Math.min(1, cmd.flanger)) })
     case 'resume': {
       // reopen the last song, but paused at the saved position (no autoplay handshake)
-      sessionStorage.setItem(RESUME_KEY, JSON.stringify({ videoId: cmd.videoId, seconds: cmd.seconds, at: Date.now(), seeked: false }))
+      sessionStorage.setItem(RESUME_KEY, JSON.stringify({ videoId: cmd.videoId, seconds: cmd.seconds, at: Date.now(), seeked: false, play: !!cmd.play }))
       const q = new URLSearchParams({ v: cmd.videoId })
       if (cmd.playlistId) q.set('list', cmd.playlistId)
       log(`resume ${cmd.videoId} at ${cmd.seconds.toFixed(0)}s (paused)`)

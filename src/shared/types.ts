@@ -72,7 +72,7 @@ export type Command =
   | { type: 'queueRemove'; index: number }
   | { type: 'queueClear' }
   | { type: 'queueMove'; from: number; to: number }
-  | { type: 'resume'; videoId: string; playlistId?: string; seconds: number }
+  | { type: 'resume'; videoId: string; playlistId?: string; seconds: number; play?: boolean }
   | { type: 'eq'; gains: number[] }
   | { type: 'speed'; value: number }
   | { type: 'fx'; reverb: number; flanger: number }
@@ -83,6 +83,7 @@ export interface UpdateStatus {
   version?: string              // the newer version, if any
   percent?: number              // download progress
   url?: string                  // where to get it, when Triad can't update itself (Mac)
+  apk?: string                  // Android: the new version's download
   message?: string
 }
 

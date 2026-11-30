@@ -4,7 +4,8 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.app.Service
+import android.media.browse.MediaBrowser
+import android.service.media.MediaBrowserService
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -22,7 +23,6 @@ import android.media.session.PlaybackState
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
-import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
@@ -36,7 +36,11 @@ import java.util.concurrent.Executors
  * The music itself plays in MainActivity's hidden YouTube Music page; this service only mirrors its state and sends
  * button presses back (through Hub → the UI page → the player).
  */
-class PlaybackService : Service() {
+/*
+ * It is also a MediaBrowserService, so Android Auto, Wear OS watches and other media remotes can find Triad,
+ * show what's playing and control it (the music still comes from the app itself).
+ */
+class PlaybackService : MediaBrowserService() {
     companion object {
         private const val TAG = "Triad"
         private const val CHANNEL = "playback"
@@ -54,7 +58,12 @@ class PlaybackService : Service() {
         fun update(ctx: Context, np: NowPlaying) {
             last = np
             val s = instance
-            if (s != null) { s.show(np); return }
+            if (s != null) {
+                s.show(np)
+                // started by Android Auto / a remote (bound, not in the foreground): go foreground once music plays
+                if (!s.foreground && !np.paused) try { ctx.startForegroundService(Intent(ctx, PlaybackService::class.java)) } catch (e: Exception) { }
+                return
+            }
             PlayerWidget.update(ctx, np, null)
             if (np.videoId.isEmpty() || np.paused) return
             try {
@@ -74,7 +83,8 @@ class PlaybackService : Service() {
     private var artUrl = ""
     private var art: Bitmap? = null
     private var shown: NowPlaying? = null
-    private var foreground = false
+    var foreground = false
+        private set
     private var notified = ""                              // what the notification shows now (it's only rebuilt when that changes)
 
     /* ---- audio focus: a call, a voice note or another music app pauses Triad; navigation voices just make it quieter ---- */
@@ -125,7 +135,9 @@ class PlaybackService : Service() {
         }
     }
 
-    override fun onBind(intent: Intent?): IBinder? = null
+    /* ---- Android Auto / media remotes: they see the now-playing session; there's nothing to browse yet ---- */
+    override fun onGetRoot(clientPackageName: String, clientUid: Int, rootHints: android.os.Bundle?): BrowserRoot = BrowserRoot("triad-root", null)
+    override fun onLoadChildren(parentId: String, result: Result<MutableList<MediaBrowser.MediaItem>>) { result.sendResult(mutableListOf()) }
 
     override fun onCreate() {
         super.onCreate()
@@ -149,6 +161,7 @@ class PlaybackService : Service() {
         val open = packageManager.getLaunchIntentForPackage(packageName)
         if (open != null) session.setSessionActivity(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
         session.isActive = true
+        sessionToken = session.sessionToken                // lets Android Auto / watches attach to the player
 
         audio = getSystemService(AudioManager::class.java)
         focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)

@@ -251,10 +251,13 @@ async function checkUpdates(): Promise<UpdateStatus> {
   try {
     const res = await nativeFetch('https://api.github.com/repos/jeremymoralescastro/triad/releases?per_page=15', { headers: { accept: 'application/vnd.github+json', 'user-agent': 'Triad-Android' } })
     if (!res.ok) throw new Error(`GitHub said ${res.status}`)
-    const list = (await res.json()) as { tag_name: string; html_url: string; draft: boolean; assets: { name: string }[] }[]
+    const list = (await res.json()) as { tag_name: string; html_url: string; draft: boolean; assets: { name: string; browser_download_url: string }[] }[]
     const rel = list.find((r) => !r.draft && r.assets?.some((a) => /\.apk$/i.test(a.name)))
     const latest = rel?.tag_name.replace(/^(android-)?v/i, '') ?? ''               // tags look like android-v0.2.0
-    setUpd(rel && newer(latest, version()) ? { state: 'available', current: version(), version: latest, url: rel.html_url } : { state: 'current', current: version() })
+    const apk = rel?.assets.find((a) => /\.apk$/i.test(a.name))?.browser_download_url
+    setUpd(rel && newer(latest, version())
+      ? { state: native.installUpdate && apk ? 'ready' : 'available', current: version(), version: latest, url: rel.html_url, apk }
+      : { state: 'current', current: version() })
   } catch (e) {
     setUpd({ state: 'error', current: version(), message: String((e as Error).message ?? e) })
   }
@@ -262,7 +265,16 @@ async function checkUpdates(): Promise<UpdateStatus> {
 }
 ipcMain.handle(CH.updateGet, () => upd)
 ipcMain.handle(CH.updateCheck, () => checkUpdates())
-ipcMain.handle(CH.updateInstall, () => { if (upd.url) native.openExternal(upd.url) })
+// Android: download the new version and open the installer (falls back to the release page)
+ipcMain.handle(CH.updateInstall, () => {
+  if (upd.apk && native.installUpdate) { native.installUpdate(upd.apk); setUpd({ ...upd, state: 'downloading', percent: 0 }) }
+  else if (upd.url) native.openExternal(upd.url)
+})
+function updateEvent(st: string, percent: number, message: string) {
+  if (st === 'downloading') setUpd({ ...upd, state: 'downloading', percent })
+  else if (st === 'installing') setUpd({ ...upd, state: 'ready', percent: 100, message: 'Opening the installer…' })
+  else setUpd({ ...upd, state: 'ready', message: message || undefined })        // error / permission: let them tap Install again
+}
 
 /* ================================================================ startup ================================================================ */
 function startup() {
@@ -271,7 +283,11 @@ function startup() {
   const last = loadSession()
   if (last?.videoId && !state.videoId) {                 // reopen the last song, paused at the same spot
     holdSessionSaves()
-    setTimeout(() => send({ type: 'resume', videoId: last.videoId, playlistId: last.playlistId ?? undefined, seconds: last.currentTime }), 800)
+    const play = new URLSearchParams(location.search).get('autoplay') === '1'      // opened from the widget's play button
+    setTimeout(() => send({ type: 'resume', videoId: last.videoId, playlistId: last.playlistId ?? undefined, seconds: last.currentTime, play }), 800)
+    // your own "Playing next" queue comes back too, once the song is in place
+    const queue = (last.queue ?? []).filter((x) => x?.videoId && x.videoId !== last.videoId)
+    if (queue.length) setTimeout(() => { if (!(state.userQueue ?? []).length) for (const item of queue) send({ type: 'queueAdd', item, next: false }) }, 7000)
   }
   setTimeout(() => { void checkUpdates() }, 8000)
 }
@@ -283,7 +299,8 @@ window.__triadNative = {
   engineLoading,
   media,
   loginDone,
-  settle,                                                  // answers to fetch / importCookies
+  settle,                                                  // answers to fetch
+  updateEvent,                                             // in-app update download progress
   /** the status bar / camera cut-out / navigation bar sizes, in CSS pixels: the page keeps its buttons clear of them */
   insets: (top: number, right: number, bottom: number, left: number) => {
     const r = document.documentElement.style

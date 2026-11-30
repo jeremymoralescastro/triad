@@ -2,7 +2,7 @@
  * Android versions of the desktop main-process stores (src/main/settings.ts, session.ts, stats.ts).
  * Same logic, but kept in the app's private localStorage instead of JSON files in the user's data folder.
  */
-import type { MainSettings, PlayerState, StatsResult } from '@shared/types'
+import type { MainSettings, PlayerState, QueueItem, StatsResult } from '@shared/types'
 
 const read = <T,>(key: string, fallback: T): T => { try { const raw = localStorage.getItem(key); return raw ? (JSON.parse(raw) as T) : fallback } catch { return fallback } }
 const write = (key: string, value: unknown) => { try { localStorage.setItem(key, JSON.stringify(value)) } catch (e) { console.log('[persist] save failed', key, String(e)) } }
@@ -22,10 +22,10 @@ export function setSettings(patch: Partial<MainSettings>): MainSettings {
 }
 
 /* ---------------- last song + position (reopened paused on the next start) ---------------- */
-export interface Snap { videoId: string; playlistId: string | null; title: string; artist: string; artwork: string | null; currentTime: number; duration: number }
+export interface Snap { videoId: string; playlistId: string | null; title: string; artist: string; artwork: string | null; currentTime: number; duration: number; queue?: QueueItem[] }
 const SESSION = 'triad:last-session'
 export const loadSession = (): Snap | null => read<Snap | null>(SESSION, null)
-let lastSave = 0, lastPaused = true, holdUntil = 0
+let lastSave = 0, lastPaused = true, holdUntil = 0, lastQueue = '[]'
 export const holdSessionSaves = (ms = 15_000) => { holdUntil = Date.now() + ms }
 export function saveSession(s: PlayerState) {
   if (!s.videoId || !s.title || s.adActive) return
@@ -33,10 +33,13 @@ export function saveSession(s: PlayerState) {
   if (now < holdUntil && s.paused) return
   const pausedChanged = s.paused !== lastPaused
   lastPaused = s.paused
-  if (!pausedChanged && now - lastSave < 4000) return
+  const q = JSON.stringify((s.userQueue ?? []).map((x) => x.videoId))
+  const queueChanged = q !== lastQueue
+  lastQueue = q
+  if (!pausedChanged && !queueChanged && now - lastSave < 4000) return
   lastSave = now
   const nearEnd = s.duration > 0 && s.duration - s.currentTime < 10
-  write(SESSION, { videoId: s.videoId, playlistId: s.playlistId, title: s.title, artist: s.artist, artwork: s.artwork, currentTime: nearEnd ? 0 : s.currentTime, duration: s.duration } satisfies Snap)
+  write(SESSION, { videoId: s.videoId, playlistId: s.playlistId, title: s.title, artist: s.artist, artwork: s.artwork, currentTime: nearEnd ? 0 : s.currentTime, duration: s.duration, queue: (s.userQueue ?? []).slice(0, 100) } satisfies Snap)
 }
 
 /* ---------------- listening history ("Your most played") ---------------- */

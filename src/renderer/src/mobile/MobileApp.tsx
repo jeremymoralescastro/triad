@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as RMouseEvent, type ReactNode, type TouchEvent as RTouchEvent } from 'react'
 import { ArrowLeft, Disc3, Ellipsis, Heart, House, Library, ListMusic, MessageSquareQuote, Pause, Play, Repeat, Repeat1, Search as SearchIcon, Settings as Gear, Shuffle, SkipBack, SkipForward, X } from 'lucide-react'
 import { create } from 'zustand'
-import type { Item, LoginStatus, QueueItem } from '@shared/types'
+import type { Item, QueueItem } from '@shared/types'
 import { fmt, usePlayer } from '@/lib/store'
 import { useRpc } from '@/lib/useRpc'
 import { openAlbum, openArtist, openSongMenu, openTarget, toast, type View } from '@/lib/view'
@@ -24,6 +24,9 @@ import { ShelfView } from '@/views/ShelfView'
 import { ArtistView } from '@/views/ArtistView'
 import { PlaylistView } from '@/views/PlaylistView'
 import { ErrorBoundary } from './ErrorBoundary'
+import { Welcome, openWelcome, useFirstRunWelcome } from './Welcome'
+import { HomeNotices } from './HomeNotices'
+import { usePullToRefresh, useRowSwipe } from './gestures'
 
 type Tab = 'home' | 'search' | 'library'
 type Pane = 'song' | 'lyrics' | 'queue'
@@ -132,6 +135,7 @@ export function MobileApp() {
   useEffect(() => {
     window.__triadBack = () => {
       const s = backState.current
+      if (window.__triadWelcomeBack?.()) return true
       if (document.querySelector(POPUP)) { document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); return true }
       if (backHandlers.length) { backHandlers[backHandlers.length - 1](); return true }
       if (s.stack.length) { motion.current = 'pop'; setStack((st) => st.slice(0, -1)); return true }
@@ -142,6 +146,16 @@ export function MobileApp() {
   }, [])
 
   useLongPress()
+  useRowSwipe()
+  useFirstRunWelcome()
+  useEffect(() => {                                              // the launch screen (in android.html) fades away once the app is drawn
+    const el = document.getElementById('splash'); if (!el) return
+    const t = setTimeout(() => { el.classList.add('splash-out'); setTimeout(() => el.remove(), 600) }, 450)
+    return () => clearTimeout(t)
+  }, [])
+  const [refreshN, setRefreshN] = useState(0)
+  const pull = usePullToRefresh(scroller, () => setRefreshN((n) => n + 1))
+  const [filter, setFilter] = useState('All')
 
   const title = tab === 'home' ? greeting() : tab === 'search' ? 'Search' : 'Library'
   const pageKey = top ? `${stack.length}:${top.name}:${top.name === 'artist' ? top.browseId ?? top.artistName : top.browseId}` : `tab:${tab}`
@@ -171,19 +185,28 @@ export function MobileApp() {
           <main className="absolute inset-0">
             {(
               <div ref={scroller} onScroll={(e) => { const y = (e.currentTarget as HTMLDivElement).scrollTop > 8; if (y !== scrolled) setScrolled(y) }} className="scroll-area h-full overflow-y-auto overflow-x-hidden">
-                <div key={pageKey} className={`page-pad relative px-4 ${motion.current === 'push' ? 'pg-push' : motion.current === 'pop' ? 'pg-pop' : 'pg-tab'}`}>
+                {pull}
+                <div key={`${pageKey}:${refreshN}`} className={`page-pad relative px-4 ${motion.current === 'push' ? 'pg-push' : motion.current === 'pop' ? 'pg-pop' : 'pg-tab'}`}>
                   {top && (top.name === 'playlist' || top.name === 'artist') &&
                     <div aria-hidden className="hero-glow pointer-events-none absolute inset-x-0 top-0 h-[520px]" />}
                   <div className="relative">
-                    <ErrorBoundary key={pageKey}>
+                    <ErrorBoundary key={`${pageKey}:${refreshN}`}>
                       {top?.name === 'artist' && <ArtistView browseId={top.browseId} name={top.artistName} onOpen={open} />}
                       {top?.name === 'playlist' && <PlaylistView view={top} onOpen={open} />}
                       {!top && tab === 'library' && <LibraryPanel view={{ name: 'home' }} go={push} wide bare />}
-                      {!top && tab === 'home' && (<><HomeStats /><ShelfView method="home" args={undefined} onOpen={open} /></>)}
+                      {!top && tab === 'home' && (<><HomeNotices /><HomeStats /><ShelfView method="home" args={undefined} onOpen={open} /></>)}
                       {!top && tab === 'search' && (<>
-                        <div className="relative z-20 mb-5"><SearchBox query={query} setQuery={setQuery} onSubmit={(q) => setSubmitted(q)} /></div>
+                        <div className="relative z-20 mb-5"><SearchBox query={query} setQuery={setQuery} onSubmit={(q) => { setSubmitted(q); setFilter('All') }} /></div>
+                        {submitted && (
+                          <div className="no-scrollbar -mx-4 mb-5 flex gap-2 overflow-x-auto px-4">
+                            {['All', 'Songs', 'Albums', 'Artists', 'Playlists', 'Videos'].map((f) => (
+                              <button key={f} onClick={() => { haptic('tick'); setFilter(f) }} aria-pressed={filter === f}
+                                className={`tap h-9 shrink-0 rounded-full px-4 text-[14px] font-semibold transition-colors duration-200 ${filter === f ? 'bg-white text-black' : 'chip text-white/85'}`}>{f}</button>
+                            ))}
+                          </div>
+                        )}
                         {submitted
-                          ? <ShelfView key={submitted} method="search" args={{ query: submitted }} onOpen={open} empty={`No results for “${submitted}”.`} />
+                          ? <ShelfView key={submitted} method="search" args={{ query: submitted }} onOpen={open} empty={`No results for “${submitted}”.`} only={filter === 'All' ? undefined : filter} />
                           : <SearchHint />}
                       </>)}
                     </ErrorBoundary>
@@ -226,6 +249,7 @@ export function MobileApp() {
 
       {sheet && <NowPlaying pane={sheet} setPane={(p) => setSheet(p)} onClose={() => setSheet(null)} wide={wide} />}
       {settings && <SettingsDialog onClose={() => setSettings(false)} />}
+      <Welcome />
       <SongMenuHost />
     </div>
   )
@@ -535,8 +559,31 @@ function WashLayer({ img, on }: { img: HTMLImageElement; on: boolean }) {
   }, [img])
   return <canvas ref={ref} width={40} height={40} className="wash absolute -inset-[20%] size-[140%]" data-on={on ? 1 : 0} />
 }
+/** the cover's main colour, made rich enough to tint the screen (null if the picture can't be read) */
+function tintOf(img: HTMLImageElement): string | null {
+  try {
+    const c = document.createElement('canvas'); c.width = 12; c.height = 12
+    const ctx = c.getContext('2d', { willReadFrequently: true }); if (!ctx) return null
+    ctx.drawImage(img, 0, 0, 12, 12)
+    const d = ctx.getImageData(0, 0, 12, 12).data
+    // weight colourful pixels more than grey ones, so a small bright accent wins over a big dull background
+    let r = 0, g = 0, b = 0, w = 0
+    for (let i = 0; i < d.length; i += 4) {
+      const mx = Math.max(d[i], d[i + 1], d[i + 2]), mn = Math.min(d[i], d[i + 1], d[i + 2])
+      const wt = 0.15 + (mx - mn) / 255 + (mx > 40 ? 0.1 : 0)
+      r += d[i] * wt; g += d[i + 1] * wt; b += d[i + 2] * wt; w += wt
+    }
+    r /= w; g /= w; b /= w
+    const mx = Math.max(r, g, b) / 255, mn = Math.min(r, g, b) / 255, l = (mx + mn) / 2
+    let h = 0; const dd = mx - mn
+    const s = dd === 0 ? 0 : dd / (1 - Math.abs(2 * l - 1))
+    if (dd) { const R = r / 255, G = g / 255, B = b / 255; h = mx === R ? ((G - B) / dd) % 6 : mx === G ? (B - R) / dd + 2 : (R - G) / dd + 4; h *= 60; if (h < 0) h += 360 }
+    return `hsl(${Math.round(h)} ${Math.round(Math.min(85, Math.max(s * 100, 18)))}% ${Math.round(Math.min(46, Math.max(l * 100, 30)))}%)`
+  } catch { return null }
+}
 function ArtWash({ src }: { src: string | null }) {
   const [layers, setLayers] = useState<{ id: number; img: HTMLImageElement; on: boolean }[]>([])
+  const [tint, setTint] = useState<string | null>(null)
   const n = useRef(0)
   useEffect(() => {
     if (!src) return
@@ -547,6 +594,7 @@ function ArtWash({ src }: { src: string | null }) {
     img.onload = () => {
       if (!live) return
       const id = ++n.current
+      setTint(tintOf(img))
       setLayers((l) => [...l.slice(-2), { id, img, on: false }])
       requestAnimationFrame(() => requestAnimationFrame(() => live && setLayers((l) => l.map((x) => ({ ...x, on: x.id === id })))))
       setTimeout(() => setLayers((l) => l.filter((x) => x.on || x.id > id)), 1200)
@@ -557,7 +605,9 @@ function ArtWash({ src }: { src: string | null }) {
   return (
     <div aria-hidden className="pointer-events-none absolute inset-0">
       {layers.map((l) => <WashLayer key={l.id} img={l.img} on={l.on} />)}
-      <div className="absolute inset-0 bg-gradient-to-b from-black/25 via-black/50 to-black/90" />
+      {/* the cover's colour tints the whole screen, Apple Music style; it glides to the next song's colour */}
+      <div className="np-tint absolute inset-0" style={{ ['--tint' as string]: tint ?? 'transparent' }} />
+      <div className="absolute inset-0 bg-gradient-to-b from-black/20 via-black/45 to-black/85" />
     </div>
   )
 }
@@ -605,18 +655,8 @@ function QueueList({ onPlayed }: { onPlayed: () => void }) {
 function MobileAccount({ onSettings }: { onSettings: () => void }) {
   const loggedIn = usePlayer((s) => s.loggedIn)
   const { data } = useRpc('account', undefined, loggedIn)
-  const [status, setStatus] = useState<LoginStatus>({ kind: 'idle' })
   const [menu, setMenu] = useState(false)
-  const [signIn, setSignIn] = useState(false)
-  useBack(signIn, () => setSignIn(false))
-  const [note, setNote] = useState<string | null>(null)
   const box = useRef<HTMLDivElement>(null)
-
-  useEffect(() => window.ytm.onLoginStatus((st) => {
-    setStatus(st)
-    if (st.kind === 'done') { setSignIn(false); toast('Signed in to YouTube Music') }
-  }), [])
-  useEffect(() => { if (loggedIn) setSignIn(false) }, [loggedIn])
   useEffect(() => {
     if (!menu) return
     const off = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setMenu(false) }
@@ -641,32 +681,8 @@ function MobileAccount({ onSettings }: { onSettings: () => void }) {
     )
   }
 
-  const busy = status.kind === 'waiting' || status.kind === 'importing'
-  const text = status.kind === 'waiting' ? 'Finish signing in on the Google screen.'
-    : status.kind === 'importing' ? 'Finishing sign-in…'
-    : status.kind === 'failed' ? status.message
-    : note
-  const importFile = async () => {
-    setNote(null)
-    const r = await window.ytm.importCookies()
-    if (r && !r.ok) setNote(r.message ?? 'Import failed.')
-  }
   return (<>
     <button onClick={onSettings} aria-label="Settings" className="tap grid size-10 place-items-center rounded-full text-white/60"><Gear size={20} /></button>
-    <button onClick={() => setSignIn(true)} className="lens tap h-10 rounded-full px-4 text-[14px] font-semibold">Sign in</button>
-    {signIn && (
-      <div className="fade-in fixed inset-0 z-[220] flex items-end bg-black/55" onMouseDown={() => !busy && setSignIn(false)}>
-        <div role="dialog" aria-label="Sign in" onMouseDown={(e) => e.stopPropagation()} className="menu-pop sheet-in w-full sheet-pad rounded-t-[30px] p-6">
-          <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-white/25" />
-          <h2 className="text-[22px] font-extrabold tracking-tight">Sign in to YouTube Music</h2>
-          <p className="mt-1.5 text-[14px] leading-snug text-white/70">Triad plays from your own YouTube Music account: your likes, playlists and library.</p>
-          <button disabled={busy} onClick={() => { setNote(null); window.ytm.signIn() }}
-            className="tap mt-5 h-[52px] w-full rounded-full bg-white text-[16px] font-bold text-black disabled:opacity-50">{busy ? 'Signing in…' : 'Sign in with Google'}</button>
-          <button disabled={busy} onClick={importFile} className="tap mt-2.5 h-12 w-full rounded-full bg-white/10 text-[14.5px] font-semibold disabled:opacity-50">Use a cookies.txt file instead</button>
-          {text && <p className={`mt-3 text-[13.5px] leading-snug ${status.kind === 'failed' ? 'text-[#e69a9a]' : 'text-white/70'}`}>{text}</p>}
-          <p className="mt-4 text-[12px] leading-snug text-mute">If Google says the app isn’t secure: on a computer where you’re signed in to music.youtube.com, export a cookies.txt with a “Get cookies.txt” browser extension, copy it to this phone, and use the second button.</p>
-        </div>
-      </div>
-    )}
+    <button onClick={openWelcome} className="lens tap h-10 rounded-full px-4 text-[14px] font-semibold">Sign in</button>
   </>)
 }

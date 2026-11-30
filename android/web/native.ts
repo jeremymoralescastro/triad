@@ -16,6 +16,9 @@ export interface NativeApi {
   appVersion(): string
   discordAvailable?(): boolean                       // this build can show Discord status
   setDiscord?(on: boolean): void                     // show / hide "Listening to …" on Discord
+  installUpdate?(url: string): void                  // download the new APK and open Android's installer
+  batteryOk?(): boolean                              // Android won't put Triad to sleep in the background
+  fixBattery?(): void                                // ask to let Triad run in the background
 }
 
 const real = (window as unknown as { TriadNative?: NativeApi }).TriadNative

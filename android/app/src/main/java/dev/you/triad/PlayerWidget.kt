@@ -99,7 +99,7 @@ class PlayerWidget : AppWidgetProvider() {
             v.setOnClickPendingIntent(R.id.w_art, open)
             val live = Hub.activity != null
             fun control(action: String) = if (live) service(ctx, action) else open
-            v.setOnClickPendingIntent(R.id.w_play, control(PlaybackService.ACTION_TOGGLE))
+            v.setOnClickPendingIntent(R.id.w_play, if (live) service(ctx, PlaybackService.ACTION_TOGGLE) else openApp(ctx, autoplay = true))
             v.setOnClickPendingIntent(R.id.w_next, control(PlaybackService.ACTION_NEXT))
             if (!small) {
                 v.setOnClickPendingIntent(R.id.w_prev, control(PlaybackService.ACTION_PREVIOUS))
@@ -108,10 +108,12 @@ class PlayerWidget : AppWidgetProvider() {
             return v
         }
 
-        private fun openApp(ctx: Context): PendingIntent {
-            val i = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName) ?: Intent(ctx, MainActivity::class.java)
+        /** open Triad; from the play button it also starts the music where you left off */
+        private fun openApp(ctx: Context, autoplay: Boolean = false): PendingIntent {
+            val i = Intent(ctx, MainActivity::class.java)
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            return PendingIntent.getActivity(ctx, 100, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            if (autoplay) i.putExtra(MainActivity.EXTRA_AUTOPLAY, true)
+            return PendingIntent.getActivity(ctx, if (autoplay) 101 else 100, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         }
         private fun service(ctx: Context, action: String): PendingIntent =
             PendingIntent.getForegroundService(ctx, 200 + action.hashCode() % 1000, Intent(ctx, PlaybackService::class.java).setAction(action),

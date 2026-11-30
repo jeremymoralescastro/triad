@@ -3,6 +3,7 @@ package dev.you.triad
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.DownloadManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -16,6 +17,8 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
+import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -65,6 +68,7 @@ class MainActivity : Activity() {
             "&continue=https%3A%2F%2Fwww.youtube.com%2Fsignin%3Faction_handle_signin%3Dtrue%26next%3Dhttps%253A%252F%252Fmusic.youtube.com%252F"
         private const val REQ_COOKIES = 41
         private const val REQ_NOTIFY = 42
+        const val EXTRA_AUTOPLAY = "dev.you.triad.AUTOPLAY"          // opened from the widget's play button: start the music
         private val ENGINE_HOSTS = Regex("""(^|\.)(youtube\.com|google\.[a-z.]+|gstatic\.com|googleusercontent\.com|ggpht\.com|ytimg\.com|googlevideo\.com|youtube-nocookie\.com)$""")
     }
 
@@ -108,7 +112,7 @@ class MainActivity : Activity() {
 
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(engine, true)
-        ui.loadUrl(UI_URL)
+        ui.loadUrl(if (intent?.getBooleanExtra(EXTRA_AUTOPLAY, false) == true) "$UI_URL?autoplay=1" else UI_URL)
         engine.loadUrl(YTM_URL)
 
         DiscordBridge.attach(this)                        // Discord status (when this build includes Discord's SDK)
@@ -333,6 +337,9 @@ class MainActivity : Activity() {
         @JavascriptInterface fun discordAvailable(): Boolean = DiscordBridge.available
         @JavascriptInterface fun setDiscord(on: Boolean) { main.post { DiscordBridge.setEnabled(on) } }
         @JavascriptInterface fun appVersion(): String = this@MainActivity.appVersion()
+        @JavascriptInterface fun batteryOk(): Boolean = this@MainActivity.batteryOk()
+        @JavascriptInterface fun fixBattery() { main.post { askBattery() } }
+        @JavascriptInterface fun installUpdate(url: String) { main.post { this@MainActivity.installUpdate(url) } }
         /** a small vibration for taps that matter (play, skip, like, long press); follows the phone's touch-vibration setting */
         @JavascriptInterface fun haptic(kind: String) {
             main.post {
@@ -483,6 +490,79 @@ class MainActivity : Activity() {
     }
 
     /* ------------------------------------------------------------------ lifecycle ------------------------------------------------------------------ */
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent?.getBooleanExtra(EXTRA_AUTOPLAY, false) == true) media("play", 0.0)
+    }
+
+    /* ------------------------------------------------------------------ battery ------------------------------------------------------------------ */
+
+    /** true when Android won't put Triad to sleep in the background (which stops the music) */
+    fun batteryOk(): Boolean = try { getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName) } catch (e: Exception) { true }
+    @SuppressLint("BatteryLife")
+    fun askBattery() {
+        val tries = listOf(
+            Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")),
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+        )
+        for (i in tries) { try { startActivity(i); return } catch (e: Exception) { } }
+    }
+
+    /* ------------------------------------------------------------------ in-app updates ------------------------------------------------------------------ */
+
+    private var updateId = -1L
+    /** download the new APK with Android's download manager (progress → the page), then open the installer */
+    fun installUpdate(url: String) {
+        if (!url.startsWith("https://github.com/") && !url.startsWith("https://objects.githubusercontent.com/")) return updateEvent("error", 0, "Not a Triad download.")
+        if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+            updateEvent("permission", 0, "Allow Triad to install updates, then tap Install again.")
+            try { startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))) } catch (e: Exception) { }
+            return
+        }
+        val dm = getSystemService(DownloadManager::class.java) ?: return updateEvent("error", 0, "This phone has no download manager.")
+        if (updateId >= 0) try { dm.remove(updateId) } catch (e: Exception) { }
+        val dir = getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)
+        java.io.File(dir, "triad-update.apk").delete()
+        val req = DownloadManager.Request(Uri.parse(url))
+            .setTitle("Triad update")
+            .setMimeType("application/vnd.android.package-archive")
+            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
+            .setDestinationInExternalFilesDir(this, android.os.Environment.DIRECTORY_DOWNLOADS, "triad-update.apk")
+        updateId = try { dm.enqueue(req) } catch (e: Exception) { return updateEvent("error", 0, "Couldn’t start the download (${e.message}).") }
+        updateEvent("downloading", 0, null)
+        val id = updateId
+        val poll = object : Runnable {
+            override fun run() {
+                if (destroyed || id != updateId) return
+                val c = try { dm.query(DownloadManager.Query().setFilterById(id)) } catch (e: Exception) { null }
+                if (c == null || !c.moveToFirst()) { c?.close(); return updateEvent("error", 0, "The download disappeared.") }
+                val status = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                val done = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
+                val total = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
+                c.close()
+                when (status) {
+                    DownloadManager.STATUS_SUCCESSFUL -> {
+                        updateEvent("installing", 100, null)
+                        val uri = dm.getUriForDownloadedFile(id)
+                        val i = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                        try { startActivity(i) } catch (e: Exception) { updateEvent("error", 0, "Couldn’t open the installer (${e.message}).") }
+                    }
+                    DownloadManager.STATUS_FAILED -> updateEvent("error", 0, "The download failed. Check your connection and try again.")
+                    else -> {
+                        updateEvent("downloading", if (total > 0) (done * 100 / total).toInt() else 0, null)
+                        main.postDelayed(this, 500)
+                    }
+                }
+            }
+        }
+        main.postDelayed(poll, 500)
+    }
+    private fun updateEvent(state: String, percent: Int, message: String?) {
+        callUi("window.__triadNative&&window.__triadNative.updateEvent(${q(state)}, $percent, ${q(message)})")
+    }
 
     @Deprecated("framework back handling; still called on Android 13-15 for apps that don't opt in to predictive back")
     override fun onBackPressed() {

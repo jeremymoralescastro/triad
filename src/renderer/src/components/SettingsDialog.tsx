@@ -3,6 +3,7 @@ import { isAndroid } from '@/lib/platform'
 import { createPortal } from 'react-dom'
 import { Check, RotateCcw, X } from 'lucide-react'
 import type { MainSettings, UpdateStatus } from '@shared/types'
+import { fixBattery, useBatteryOk } from '@/lib/android'
 import { THEMES, useSettings } from '@/lib/settings'
 import { BASE_HUE } from '@/lib/hue'
 import { Equalizer } from './Equalizer'
@@ -82,10 +83,11 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
     : upd.state === 'current' ? 'You’re up to date.'
     : upd.state === 'available' ? `Version ${upd.version} is available.${upd.url ? ' Download it from GitHub.' : ''}`
     : upd.state === 'downloading' ? `Downloading version ${upd.version}… ${upd.percent ?? 0}%`
-    : upd.state === 'ready' ? `Version ${upd.version} is ready. It also installs when you close Triad.`
+    : upd.state === 'ready' ? (isAndroid ? (upd.message ?? `Version ${upd.version} is available.`) : `Version ${upd.version} is ready. It also installs when you close Triad.`)
     : upd.state === 'error' ? `Couldn’t check: ${upd.message ?? 'unknown error'}`
     : isAndroid ? 'Updates on Android are manual: check here, then download the new version.' : isMac ? 'Updates on Mac are manual: check here, then download the new version.' : 'Triad checks for updates by itself while it runs.'
   const updBusy = upd?.state === 'checking' || upd?.state === 'downloading'
+  const batteryOk = useBatteryOk()
 
   const ALL_TABS = [['appearance', 'Appearance'], ['equalizer', 'Equalizer'], ['playback', 'Playback'], ['discord', 'Discord'], ['ai', 'AI'], ['system', 'System']] as const
   const TABS = isAndroid && !main?.discordAvailable ? ALL_TABS.filter(([k]) => k !== 'discord') : ALL_TABS     // phone builds without Discord's SDK: no Discord tab
@@ -248,11 +250,15 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
         {tab === 'system' && (<Section title="System">
           <Row title="Updates" hint={`Triad ${upd?.current ?? ''} · ${updText}`}>
             {upd?.state === 'ready'
-              ? <button onClick={() => window.ytm.updateInstall()} className="h-8 shrink-0 rounded-full blue-glass px-3.5 text-[13px] font-semibold">Restart to update</button>
+              ? <button onClick={() => window.ytm.updateInstall()} className="h-8 shrink-0 rounded-full blue-glass px-3.5 text-[13px] font-semibold">{isAndroid ? 'Install update' : 'Restart to update'}</button>
               : upd?.state === 'available' && upd.url
                 ? <button onClick={() => window.ytm.openExternal(upd.url!)} className="h-8 shrink-0 rounded-full blue-glass px-3.5 text-[13px] font-semibold">Open download page</button>
-                : <button onClick={() => window.ytm.updateCheck()} disabled={updBusy} className="h-8 shrink-0 rounded-full bg-white/10 px-3.5 text-[13px] font-medium hover:bg-white/15 disabled:opacity-50">{updBusy ? 'Checking…' : 'Check for updates'}</button>}
+                : <button onClick={() => window.ytm.updateCheck()} disabled={updBusy} className="h-8 shrink-0 rounded-full bg-white/10 px-3.5 text-[13px] font-medium hover:bg-white/15 disabled:opacity-50">{upd?.state === 'downloading' ? `${upd.percent ?? 0}%` : updBusy ? 'Checking…' : 'Check for updates'}</button>}
           </Row>
+          {isAndroid && <Row title="Background playback" hint={batteryOk ? 'Triad is allowed to keep playing with the screen off.' : 'Your phone’s battery saver may stop the music in the background. Let Triad run without restrictions.'}>
+            {batteryOk ? <span className="shrink-0 text-[13px] text-white/50">On</span>
+              : <button onClick={fixBattery} className="h-8 shrink-0 rounded-full blue-glass px-3.5 text-[13px] font-semibold">Allow</button>}
+          </Row>}
           {!isAndroid && <Row title="Launch at login" hint="Start Triad when you sign in to Windows (installed app only).">
             <Switch label="Launch at login" on={main?.launchAtLogin ?? false} onChange={(v) => setMainValue({ launchAtLogin: v })} />
           </Row>}

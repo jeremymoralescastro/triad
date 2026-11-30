@@ -51,6 +51,7 @@ export function TrackTable({ items, playlist }: { items: Item[]; playlist?: { id
           const isCur = !!it.videoId && it.videoId === current
           return (
             <div key={keys[i]} ref={(el) => { if (el) rowEls.current.set(keys[i], el); else rowEls.current.delete(keys[i]) }} role="row" onContextMenu={(e) => it.videoId && openSongMenu({ videoId: it.videoId, title: it.title, artist: it.artist ?? it.subtitle, artists: it.artists, thumbnail: it.thumbnail, album: it.album, albumId: it.albumId, playlist: playlist && (it.setVideoId || playlist.id === 'LM') ? { id: playlist.id, setVideoId: it.setVideoId, prevSetVideoId: playlist.canMove ? items[i - 1]?.setVideoId : undefined, nextSetVideoId: playlist.canMove ? items[i + 1]?.setVideoId : undefined, reload: playlist.reload } : undefined }, e)} onClick={() => (isCur ? window.ytm.command({ type: 'togglePlay' }) : playItem(it))}
+              data-swipe={isAndroid && it.videoId ? JSON.stringify({ videoId: it.videoId, title: it.title, artist: it.artist ?? it.subtitle ?? '', thumbnail: it.thumbnail, album: it.album }) : undefined}
               className={`group ${COLS} h-14 cursor-pointer rounded-md hover:bg-hover ${isCur ? 'bg-hover' : ''}`}>
               <button aria-label={isCur && !paused ? `Pause ${it.title}` : `Play ${it.title}`} className="grid place-items-center text-[15px] text-mute">
                 <span className={`group-hover:hidden ${isCur ? 'text-accent' : ''}`}>{isCur ? <Volume2 size={16} /> : i + 1}</span>

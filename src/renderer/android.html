@@ -10,6 +10,14 @@
   </head>
   <body>
     <div id="root"></div>
+    <!-- launch screen: shown until the app has drawn itself, then fades (MobileApp removes it) -->
+    <div id="splash" style="position:fixed;inset:0;z-index:999;display:grid;place-items:center;background:#000">
+      <svg width="88" height="46" viewBox="0 0 360 186" fill="#fff" aria-label="Triad">
+        <rect x="24" y="0" width="80" height="26" rx="13"/><rect x="118" y="0" width="170" height="26" rx="13"/>
+        <rect x="0" y="79" width="173" height="26" rx="13"/><rect x="186" y="79" width="174" height="26" rx="13"/>
+        <rect x="73" y="160" width="174" height="26" rx="13"/><rect x="261" y="160" width="76" height="26" rx="13"/>
+      </svg>
+    </div>
     <script type="module" src="/src/android-entry.tsx"></script>
   </body>
 </html>

@@ -430,3 +430,44 @@ input[type="range"].hue-slider::-webkit-slider-thumb { -webkit-appearance: none;
 /* mini player progress hairline */
 .mini-progress { background: rgba(255,255,255,.12); }
 .mini-progress > span { transition: width .5s linear; }
+
+/* ================= Android: welcome, launch screen, gestures, notices ================= */
+@property --tint { syntax: '<color>'; inherits: false; initial-value: transparent; }
+.np-tint { background: linear-gradient(to bottom, color-mix(in srgb, var(--tint) 70%, transparent) 0%, color-mix(in srgb, var(--tint) 45%, transparent) 55%, color-mix(in srgb, var(--tint) 25%, transparent) 100%); transition: --tint 1.2s ease; }
+
+.welcome { background: #070709; }
+.welcome-bg { background:
+  radial-gradient(90% 55% at 15% 0%, hsl(from #3b6fe0 calc(h + var(--hue, 0)) s l / .55), transparent 70%),
+  radial-gradient(80% 50% at 100% 35%, hsl(from #8a3fd6 calc(h + var(--hue, 0)) s l / .35), transparent 70%),
+  radial-gradient(90% 60% at 30% 110%, hsl(from #d9466b calc(h + var(--hue, 0)) s l / .28), transparent 70%);
+  filter: saturate(1.1); animation: welcome-drift 16s ease-in-out infinite alternate; }
+@keyframes welcome-drift { from { transform: scale(1) translate(0, 0) } to { transform: scale(1.12) translate(-3%, 2%) } }
+.welcome-pad { padding-top: calc(var(--sat, 0px) + 12px); padding-bottom: calc(var(--sab, 0px) + 16px); }
+.welcome-icon { background: rgba(255,255,255,.1); box-shadow: inset 0 0 0 .5px rgba(255,255,255,.14); }
+.welcome-in { animation: welcome-in .45s cubic-bezier(.2,.8,.2,1) both; }
+.welcome-out { animation: welcome-out .42s cubic-bezier(.4,0,.2,1) both; }
+@keyframes welcome-in { from { opacity: 0; transform: scale(1.03) } to { opacity: 1; transform: none } }
+@keyframes welcome-out { to { opacity: 0; transform: scale(.97) } }
+.w-rise { animation: w-rise .7s cubic-bezier(.2,.8,.2,1) backwards; }
+@keyframes w-rise { from { opacity: 0; transform: translateY(16px) } to { opacity: 1; transform: none } }
+.w-bar { animation: w-bar .8s cubic-bezier(.2,.9,.25,1.05) backwards; }
+@keyframes w-bar { from { opacity: 0; transform: translateX(var(--from)) } to { opacity: 1; transform: none } }
+
+/* launch screen (lives in android.html so it shows before the app's code runs) */
+#splash.splash-out { opacity: 0; transition: opacity .5s ease; }
+
+/* swipe a song row: right = queue (blue), left = like (pink); brighter once far enough */
+[data-swiping] { position: relative; }
+[data-swiping='right'] { background: linear-gradient(to right, hsl(from rgba(76,141,255,.28) calc(h + var(--hue, 0)) s l), transparent 70%) !important; }
+[data-swiping='left'] { background: linear-gradient(to left, rgba(255,90,140,.28), transparent 70%) !important; }
+[data-swiping='right'][data-armed] { background: linear-gradient(to right, hsl(from rgba(76,141,255,.55) calc(h + var(--hue, 0)) s l), transparent 80%) !important; }
+[data-swiping='left'][data-armed] { background: linear-gradient(to left, rgba(255,90,140,.55), transparent 80%) !important; }
+
+/* pull to refresh */
+.ptr-dot { background: rgba(30,30,34,.9); box-shadow: 0 6px 18px rgba(0,0,0,.4), inset 0 0 0 .5px rgba(255,255,255,.12); }
+.ptr-ring { border: 2.4px solid rgba(255,255,255,.85); border-right-color: transparent; }
+.ptr-spin { animation: ptr-spin .7s linear infinite; }
+@keyframes ptr-spin { to { transform: rotate(360deg) } }
+
+.notice-card { background: linear-gradient(160deg, rgba(255,255,255,.1), rgba(255,255,255,.04)); box-shadow: inset 0 0 0 .5px rgba(255,255,255,.12); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
+.no-scrollbar::-webkit-scrollbar { display: none; }

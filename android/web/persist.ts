@@ -53,17 +53,31 @@ const load = (): Db => (db ??= read<Db>(STATS, { songs: {}, artists: {} }))
 /** "A, B & C" → "A" (primary artist); keeps "Tyler, The Creator" together. */
 const primaryArtist = (a: string) => a.split(/\s*(?:,(?!\s*the\b)|&| x | feat\.?| ft\.?)\s*/i)[0].trim()
 
-let curId = '', acc = 0, lastT = 0, counted = false
+/* ---------------- recently played (Home's quick tiles) ---------------- */
+const RECENT = 'triad:recent'
+type Recent = NonNullable<StatsResult['recent']>[number]
+let recent: Recent[] | null = null
+const loadRecent = (): Recent[] => (recent ??= read<Recent[]>(RECENT, []))
+function noteRecent(s: PlayerState) {
+  if (!s.videoId || !s.title) return
+  const list = loadRecent().filter((r) => r.videoId !== s.videoId)
+  list.unshift({ videoId: s.videoId, title: s.title, artist: s.artist, artwork: s.artwork })
+  recent = list.slice(0, 24)
+  write(RECENT, recent)
+}
+
+let curId = '', acc = 0, lastT = 0, counted = false, recentNoted = false
 /** A song counts as played after 30 s of real listening (or half of it, for short songs). */
 export function trackListening(s: PlayerState) {
   if (!getSettings().trackHistory) return
   if (!s.videoId || s.adActive) return
-  if (s.videoId !== curId) { curId = s.videoId; acc = 0; lastT = s.currentTime; counted = false; return }
+  if (s.videoId !== curId) { curId = s.videoId; acc = 0; lastT = s.currentTime; counted = false; recentNoted = false; return }
   if (s.paused) { lastT = s.currentTime; return }
   const d = s.currentTime - lastT
   if (d > 0 && d < 2) acc += d
   else if (counted && d < -5) { acc = 0; counted = false }
   lastT = s.currentTime
+  if (!recentNoted && acc >= 8 && s.title) { recentNoted = true; noteRecent(s) }      // 8 s in: it counts as "recently played"
   if (counted || !s.title) return
   if (acc < Math.min(30, (s.duration || 60) * 0.5)) return
   counted = true
@@ -81,7 +95,8 @@ export function getStats(): StatsResult {
   const d = load()
   return {
     songs: Object.values(d.songs).sort((a, b) => b.plays - a.plays).slice(0, 12),
-    artists: Object.values(d.artists).sort((a, b) => b.plays - a.plays).slice(0, 12)
+    artists: Object.values(d.artists).sort((a, b) => b.plays - a.plays).slice(0, 12),
+    recent: loadRecent().slice(0, 12)
   }
 }
-export function clearStats() { db = { songs: {}, artists: {} }; write(STATS, db) }
+export function clearStats() { db = { songs: {}, artists: {} }; write(STATS, db); recent = []; write(RECENT, recent) }

@@ -337,6 +337,14 @@ class MainActivity : Activity() {
         @JavascriptInterface fun discordAvailable(): Boolean = DiscordBridge.available
         @JavascriptInterface fun setDiscord(on: Boolean) { main.post { DiscordBridge.setEnabled(on) } }
         @JavascriptInterface fun appVersion(): String = this@MainActivity.appVersion()
+        /** Android's share sheet: send a song to a friend in any app */
+        @JavascriptInterface fun share(title: String, url: String) {
+            main.post {
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_TEXT, "$title\n$url").putExtra(Intent.EXTRA_SUBJECT, title)
+                try { startActivity(Intent.createChooser(send, "Share song")) } catch (e: Exception) { Log.w(TAG, "share failed: ${e.message}") }
+            }
+        }
         @JavascriptInterface fun batteryOk(): Boolean = this@MainActivity.batteryOk()
         @JavascriptInterface fun fixBattery() { main.post { askBattery() } }
         @JavascriptInterface fun installUpdate(url: String) { main.post { this@MainActivity.installUpdate(url) } }

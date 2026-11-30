@@ -41,18 +41,25 @@ const greeting = () => {
 }
 
 /** the last skip: which way it went (artwork slides in from that side) and which song it left (until the next one shows up) */
-const useSkip = create<{ dir: 'next' | 'prev'; from: string | null; at: number }>(() => ({ dir: 'next', from: null, at: 0 }))
+const useSkip = create<{ dir: 'next' | 'prev'; from: string | null; at: number; fromTime: number }>(() => ({ dir: 'next', from: null, at: 0, fromTime: 0 }))
 window.ytm.onCommand?.((c) => {
   if (c.type !== 'next' && c.type !== 'previous' && c.type !== 'playTrack') return
-  const cur = usePlayer.getState().videoId
-  useSkip.setState({ dir: c.type === 'previous' ? 'prev' : 'next', from: c.type === 'playTrack' && c.videoId === cur ? null : cur, at: Date.now() })
+  const s = usePlayer.getState()
+  // "previous" a few seconds into a song just restarts it (same song, so nothing to wait for), like replaying the same track
+  const same = (c.type === 'playTrack' && c.videoId === s.videoId) || (c.type === 'previous' && s.currentTime > 3)
+  useSkip.setState({ dir: c.type === 'previous' ? 'prev' : 'next', from: same ? null : s.videoId, at: Date.now(), fromTime: s.currentTime })
 })
 /** true while a skip is on its way and the screen still shows the song it left */
 function useSkipPending() {
   const vid = usePlayer((s) => s.videoId)
-  const { from, at } = useSkip()
+  const t = usePlayer((s) => s.currentTime)
+  const playing = usePlayer((s) => !s.paused)
+  const { from, at, fromTime } = useSkip()
   const [, tick] = useState(0)
-  const pending = !!from && from === vid && Date.now() - at < 8000
+  const age = Date.now() - at
+  // not waiting any more if the song jumped back to its start (it restarted) or simply carried on playing (the skip didn't happen)
+  const settled = t < fromTime - 2 || (playing && age > 2500 && t > fromTime + 2.5)
+  const pending = !!from && from === vid && age < 8000 && !settled
   useEffect(() => { if (pending) { const t = setTimeout(() => tick((n) => n + 1), 8000 - (Date.now() - at)); return () => clearTimeout(t) } }, [pending, at])
   return pending
 }
@@ -423,6 +430,17 @@ function NowPlaying({ pane, setPane, onClose, wide }: { pane: Pane; setPane: (p:
   // on the artwork: pull down to close, or swipe sideways for the next / previous song
   const [artDx, setArtDx] = useState(0)
   const axis = useRef<'x' | 'y' | null>(null)
+  // double-tap the cover to like (Instagram / TIDAL style): a heart bursts out; it never un-likes
+  const [burst, setBurst] = useState(0)
+  const lastTap = useRef(0)
+  const artTap = () => {
+    const now = Date.now()
+    if (now - lastTap.current < 320) {
+      lastTap.current = 0
+      setBurst((b) => b + 1)
+      if (usePlayer.getState().likeStatus !== 'LIKE') cmd({ type: 'like' }); else haptic('confirm')
+    } else lastTap.current = now
+  }
   const artDrag = useDrag((x, y, vx, vy) => {
     const a = axis.current; axis.current = null
     setArtDx(0)
@@ -465,9 +483,11 @@ function NowPlaying({ pane, setPane, onClose, wide }: { pane: Pane; setPane: (p:
       <div className={`safe-x relative z-10 flex min-h-0 flex-1 ${wide ? 'flex-row gap-10 px-10' : 'flex-col px-7'}`}>
         {(wide || current === 'song') && (
           <div className={`flex min-h-0 items-center justify-center ${wide ? 'w-[44%] shrink-0 py-6' : 'flex-1 py-4'}`} {...artDrag}>
-            <div className={`art-stage aspect-square max-h-full w-full max-w-[470px] ${s.paused ? 'art-paused' : ''} ${pending ? 'art-pending' : ''}`}
+            <div onClick={artTap} className={`art-stage relative aspect-square max-h-full w-full max-w-[470px] ${s.paused ? 'art-paused' : ''} ${pending ? 'art-pending' : ''}`}
               style={artDx ? { translate: `${artDx}px 0`, rotate: `${artDx / 40}deg`, transition: 'none' } : undefined}>
               <Art src={s.artwork} videoId={s.videoId} px={1080} radius={14} className="size-full" />
+              {burst > 0 && <span key={burst} aria-hidden className="pointer-events-none absolute inset-0 grid place-items-center">
+                <Heart size={110} fill="white" strokeWidth={0} className="heart-burst text-white" /></span>}
             </div>
           </div>
         )}

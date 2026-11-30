@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowDown, ArrowLeft, ArrowUp, Check, Heart, ListPlus, SkipForward, Link2, Disc3, Pause, Play, Trash2, User } from 'lucide-react'
+import { ArrowDown, ArrowLeft, ArrowUp, Check, Heart, ListPlus, SkipForward, Link2, Disc3, Pause, Play, Radio, Share2, Trash2, User } from 'lucide-react'
+import { isAndroid } from '@/lib/platform'
 import { usePlayer } from '@/lib/store'
 import { openAlbum, openArtist, type SongRef } from '@/lib/view'
 
 type Choice = { id: string; title: string }
+/** Android's share sheet (send the song to a friend in any app) */
+const share = (title: string, url: string) => { try { (window as unknown as { TriadNative?: { share?: (t: string, u: string) => void } }).TriadNative?.share?.(title, url) } catch { /* ignore */ } }
 let cache: Choice[] | null = null                       // remembered between openings so the list shows instantly
 const orderOf = (): string[] => { try { return JSON.parse(localStorage.getItem('triad:library-order') || '[]') } catch { return [] } }
 
@@ -98,6 +101,7 @@ export function SongMenuHost() {
             onClick={() => { isCur ? window.ytm.command({ type: 'togglePlay' }) : window.ytm.command({ type: 'playTrack', videoId: m.song.videoId }); setM(null) }} />
           <Item icon={<SkipForward size={15} />} label="Play next" onClick={() => queue(true)} />
           <Item icon={<ListPlus size={15} />} label="Add to queue" onClick={() => queue(false)} />
+          <Item icon={<Radio size={15} />} label="Start radio" onClick={() => { window.ytm.command({ type: 'playTrack', videoId: m.song.videoId, playlistId: `RDAMVM${m.song.videoId}` }); toast(`Radio based on “${m.song.title}”`); setM(null) }} />
           <Item icon={<ListPlus size={15} />} label="Add to playlist" onClick={() => setPage('playlists')} />
           {(m.song.artists?.[0] || m.song.artist) && (
             <Item icon={<User size={15} />} label={`Go to ${m.song.artists?.[0]?.name ?? m.song.artist}`}
@@ -113,8 +117,10 @@ export function SongMenuHost() {
               <Item icon={<ArrowDown size={15} />} label="Move down" onClick={() => edit(() => window.ytm.rpc('moveInPlaylist', { playlistId: m.song.playlist!.id, setVideoId: m.song.playlist!.nextSetVideoId!, beforeSetVideoId: m.song.playlist!.setVideoId! }), 'Moved down')} />)}
             <Item icon={<Trash2 size={15} />} label="Remove from this playlist" onClick={() => edit(() => window.ytm.rpc('removeFromPlaylist', { playlistId: m.song.playlist!.id, videoId: m.song.videoId, setVideoId: m.song.playlist!.setVideoId }), 'Removed')} />
           </>)}
-          <Item icon={<Link2 size={15} />} label="Copy song link"
-            onClick={() => { navigator.clipboard?.writeText(`https://music.youtube.com/watch?v=${m.song.videoId}`).then(() => toast('Link copied')).catch(() => toast('Couldn’t copy')); setM(null) }} />
+          {isAndroid ? <Item icon={<Share2 size={15} />} label="Share"
+            onClick={() => { share(`${m.song.title}${m.song.artist ? ` by ${m.song.artist}` : ''}`, `https://music.youtube.com/watch?v=${m.song.videoId}`); setM(null) }} />
+          : <Item icon={<Link2 size={15} />} label="Copy song link"
+            onClick={() => { navigator.clipboard?.writeText(`https://music.youtube.com/watch?v=${m.song.videoId}`).then(() => toast('Link copied')).catch(() => toast('Couldn’t copy')); setM(null) }} />}
         </>) : (<>
           <button onClick={() => setPage('main')} className="mb-1 flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-[13px] font-semibold text-mute hover:bg-white/10 hover:text-white"><ArrowLeft size={15} />Add to playlist</button>
           {(choices?.length ?? 0) > 7 && (

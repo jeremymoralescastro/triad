@@ -10,10 +10,18 @@ import { haptic } from '@/lib/haptics'
  * Signing in happens on Google's own page (Triad never sees the password); this screen waits for it and celebrates.
  */
 const SEEN = 'triad:welcomed'
-const seen = () => { try { return localStorage.getItem(SEEN) === '1' } catch { return true } }
+const seen = () => {
+  try {
+    if (localStorage.getItem(SEEN) === '1') return true
+    // used Triad before this screen existed: not a first run
+    if (localStorage.getItem('triad:last-session') || localStorage.getItem('triad:listening')) { localStorage.setItem(SEEN, '1'); return true }
+    return false
+  } catch { return true }
+}
 const markSeen = () => { try { localStorage.setItem(SEEN, '1') } catch { /* ignore */ } }
 
-export const useWelcome = create<{ open: boolean }>(() => ({ open: false }))
+// a fresh install opens straight onto the welcome screen (no waiting to find out there's no account)
+export const useWelcome = create<{ open: boolean }>(() => ({ open: !seen() }))
 export const openWelcome = () => useWelcome.setState({ open: true })
 
 /** first run: if after a moment there's still no account (and the welcome was never dismissed), show it */
@@ -22,8 +30,7 @@ export function useFirstRunWelcome() {
   useEffect(() => {
     if (loggedIn) { markSeen(); return }
     if (seen()) return
-    const t = setTimeout(() => { if (!usePlayer.getState().loggedIn) useWelcome.setState({ open: true }) }, 3500)
-    return () => clearTimeout(t)
+    useWelcome.setState({ open: true })
   }, [loggedIn])
 }
 
@@ -58,8 +65,9 @@ export function Welcome() {
     : status.kind === 'failed' ? status.message : null
 
   return (
-    <div role="dialog" aria-label="Welcome to Triad" className={`welcome fixed inset-0 z-[260] flex flex-col overflow-y-auto ${leaving ? 'welcome-out' : 'welcome-in'}`}>
-      <div aria-hidden className="welcome-bg pointer-events-none absolute inset-0" />
+    <div role="dialog" aria-label="Welcome to Triad" className={`welcome fixed inset-0 z-[260] flex flex-col overflow-y-auto overscroll-none ${leaving ? 'welcome-out' : 'welcome-in'}`}>
+      {/* the drifting colours are clipped, so their movement never makes the page scrollable */}
+      <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden"><div className="welcome-bg absolute inset-0" /></div>
       <div className="welcome-pad relative mx-auto flex w-full max-w-[460px] flex-1 flex-col px-7">
         <div className="flex flex-1 flex-col justify-center py-8">
           <div className="welcome-logo mb-7 text-white"><BigLogo /></div>

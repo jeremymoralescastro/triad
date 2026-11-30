@@ -146,6 +146,7 @@ export const EQ_FREQS = [60, 150, 350, 800, 1800, 4000, 9000, 14000] as const
 export interface StatsResult {
   songs: { videoId: string; title: string; artist: string; artwork: string | null; plays: number }[]
   artists: { name: string; plays: number; artwork: string | null }[]
+  recent?: { videoId: string; title: string; artist: string; artwork: string | null }[]   // Android: what you played lately, newest first
 }
 export interface LrcLine { t: number; text: string }
 export interface LyricsResult {

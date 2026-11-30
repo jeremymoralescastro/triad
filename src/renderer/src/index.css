@@ -471,3 +471,15 @@ input[type="range"].hue-slider::-webkit-slider-thumb { -webkit-appearance: none;
 
 .notice-card { background: linear-gradient(160deg, rgba(255,255,255,.1), rgba(255,255,255,.04)); box-shadow: inset 0 0 0 .5px rgba(255,255,255,.12); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
 .no-scrollbar::-webkit-scrollbar { display: none; }
+
+/* Home: Spotify-style quick tiles of recent songs */
+.quick-tile { background: rgba(255,255,255,.08); box-shadow: inset 0 0 0 .5px rgba(255,255,255,.07); animation: w-rise .5s cubic-bezier(.2,.8,.2,1) backwards; }
+.quick-tile:active { background: rgba(255,255,255,.14); }
+/* little "now playing" bars */
+.eq-bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 14px; }
+.eq-bars i { display: block; width: 3px; border-radius: 2px; background: var(--color-accent); animation: eq-bar .9s ease-in-out infinite alternate; }
+.eq-bars i:nth-child(2) { animation-delay: -.3s } .eq-bars i:nth-child(3) { animation-delay: -.6s }
+@keyframes eq-bar { from { height: 3px } to { height: 14px } }
+/* double-tap the cover to like: a heart bursts out of it */
+.heart-burst { animation: heart-burst .9s cubic-bezier(.2,.9,.25,1.2) forwards; filter: drop-shadow(0 8px 24px rgba(0,0,0,.45)); }
+@keyframes heart-burst { 0% { opacity: 0; transform: scale(.3) } 18% { opacity: 1; transform: scale(1.12) } 34% { transform: scale(.95) } 70% { opacity: 1; transform: scale(1) } 100% { opacity: 0; transform: scale(1.25) translateY(-14px) } }

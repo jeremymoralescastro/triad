@@ -378,14 +378,25 @@ input[type="range"].hue-slider::-webkit-slider-thumb { -webkit-appearance: none;
 
 /* ================= Android, Apple-Music-style chrome ================= */
 /* content scrolls under soft scrims instead of being cut off at hard edges */
-.top-bar { transition: background-color .25s ease, box-shadow .25s ease; }
-.top-bar-on { background: rgba(14,14,17,.94); box-shadow: 0 .5px 0 rgba(255,255,255,.1), 0 10px 24px rgba(0,0,0,.35); }
+/* top: once you scroll, a frosted blur fades in behind the title and melts away downwards (no hard edge) */
+.top-bar::before { content: ''; position: absolute; inset: 0 0 -46px 0; z-index: -1; pointer-events: none; opacity: 0; transition: opacity .3s ease;
+  background: linear-gradient(to bottom, rgba(8,8,10,.62) 0%, rgba(8,8,10,.42) 55%, rgba(8,8,10,0) 100%);
+  -webkit-backdrop-filter: blur(18px) saturate(1.5); backdrop-filter: blur(18px) saturate(1.5);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 52%, rgba(0,0,0,.6) 72%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 52%, rgba(0,0,0,.6) 72%, transparent 100%); }
+.top-bar-on::before { opacity: 1; }
 .page-pad { padding-top: calc(var(--sat, 0px) + 70px); padding-bottom: calc(var(--sab, 0px) + 160px); }
 .lib-pad { padding-top: calc(var(--sat, 0px) + 66px); padding-bottom: calc(var(--sab, 0px) + 150px); }
 .aside-pad { padding-top: calc(var(--sat, 0px) + 12px); padding-bottom: calc(var(--sab, 0px) + 150px); }
 .np-bottom { padding-bottom: calc(var(--sab, 0px) + 14px); }
 .sheet-pad { padding-bottom: calc(var(--sab, 0px) + 28px); }
-.bottom-dock { padding-top: 40px; background: linear-gradient(to top, rgb(10,10,12) 0%, rgba(10,10,12,.985) 46%, rgba(10,10,12,.82) 68%, rgba(10,10,12,.35) 86%, rgba(10,10,12,0) 100%); }
+/* bottom: the same frosted blur rising up from the tab bar, fading out above the mini player */
+.bottom-dock { padding-top: 40px; }
+.bottom-dock::before { content: ''; position: absolute; inset: -30px 0 0 0; z-index: -1; pointer-events: none;
+  background: linear-gradient(to top, rgba(8,8,10,.8) 0%, rgba(8,8,10,.6) 45%, rgba(8,8,10,.2) 78%, rgba(8,8,10,0) 100%);
+  -webkit-backdrop-filter: blur(20px) saturate(1.5); backdrop-filter: blur(20px) saturate(1.5);
+  -webkit-mask-image: linear-gradient(to top, #000 0%, #000 50%, rgba(0,0,0,.55) 75%, transparent 100%);
+  mask-image: linear-gradient(to top, #000 0%, #000 50%, rgba(0,0,0,.55) 75%, transparent 100%); }
 .hero-glow { background: linear-gradient(to bottom, hsl(from #1f4b8f calc(h + var(--hue, 0)) s l / .6) 0%, hsl(from #1f4b8f calc(h + var(--hue, 0)) s l / .32) 30%, hsl(from #1f4b8f calc(h + var(--hue, 0)) s l / .1) 62%, transparent 100%); }
 .chip { background: rgba(255,255,255,.12); }
 

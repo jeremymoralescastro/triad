@@ -42,6 +42,7 @@ extern "C" JNIEXPORT void JNICALL Java_dev_you_triad_DiscordBridge_nativeUpdate(
   if (!client) return;
   discordpp::Activity activity;
   activity.SetType(discordpp::ActivityTypes::Listening);
+  activity.SetName("Triad");                                        // "Listening to Triad" (without it Discord says "Game")
   activity.SetStatusDisplayType(discordpp::StatusDisplayTypes::Details);   // "Listening to <song>" in the member list
   const std::string t = str(env, title), a = str(env, artist), al = str(env, album), art = str(env, artwork), p = str(env, party);
   activity.SetDetails(cut(t));

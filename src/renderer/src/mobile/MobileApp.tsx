@@ -169,9 +169,7 @@ export function MobileApp() {
 
         <div className="relative min-w-0 flex-1">
           <main className="absolute inset-0">
-            {!top && tab === 'library' ? (
-              <div key={pageKey} className="pg-tab lib-pad h-full px-2"><ErrorBoundary><LibraryPanel view={{ name: 'home' }} go={push} wide /></ErrorBoundary></div>
-            ) : (
+            {(
               <div ref={scroller} onScroll={(e) => { const y = (e.currentTarget as HTMLDivElement).scrollTop > 8; if (y !== scrolled) setScrolled(y) }} className="scroll-area h-full overflow-y-auto overflow-x-hidden">
                 <div key={pageKey} className={`page-pad relative px-4 ${motion.current === 'push' ? 'pg-push' : motion.current === 'pop' ? 'pg-pop' : 'pg-tab'}`}>
                   {top && (top.name === 'playlist' || top.name === 'artist') &&
@@ -180,6 +178,7 @@ export function MobileApp() {
                     <ErrorBoundary key={pageKey}>
                       {top?.name === 'artist' && <ArtistView browseId={top.browseId} name={top.artistName} onOpen={open} />}
                       {top?.name === 'playlist' && <PlaylistView view={top} onOpen={open} />}
+                      {!top && tab === 'library' && <LibraryPanel view={{ name: 'home' }} go={push} wide bare />}
                       {!top && tab === 'home' && (<><HomeStats /><ShelfView method="home" args={undefined} onOpen={open} /></>)}
                       {!top && tab === 'search' && (<>
                         <div className="relative z-20 mb-5"><SearchBox query={query} setQuery={setQuery} onSubmit={(q) => setSubmitted(q)} /></div>
@@ -194,7 +193,7 @@ export function MobileApp() {
             )}
           </main>
 
-          <header className={`top-bar safe-top pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center gap-2 px-4 pb-3 ${scrolled || (!top && tab === 'library') ? 'top-bar-on' : ''}`}>
+          <header className={`top-bar safe-top pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center gap-2 px-4 pb-3 ${scrolled ? 'top-bar-on' : ''}`}>
             <div className="pointer-events-auto flex min-w-0 flex-1 items-center gap-2">
               {top ? (
                 <button onClick={pop} aria-label="Back" className="chip tap grid size-10 shrink-0 place-items-center rounded-full text-white"><ArrowLeft size={20} /></button>

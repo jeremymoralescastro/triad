@@ -18,7 +18,8 @@ const pid = (e: Entry) => (e.playlistId ?? e.browseId).replace(/^VL/, '')
 const owned = (e: Entry) => /^(PL|sc-pl:local-)/.test(pid(e)) || !!e.item?.owned      // real playlists can be renamed/deleted; Liked Music and auto-mixes can't
 
 /** `wide`: fills its container (the phone's Library tab) instead of being a 300px desktop column */
-export function LibraryPanel({ view, go, wide = false }: { view: View; go: (v: View) => void; wide?: boolean }) {
+/** `bare`: no card around it and no scrolling of its own; it scrolls with the page over the background (phone) */
+export function LibraryPanel({ view, go, wide = false, bare = false }: { view: View; go: (v: View) => void; wide?: boolean; bare?: boolean }) {
   const [nonce, setNonce] = useState(0)                      // bump → library reloads from YouTube Music
   const signedIn = usePlayer((s) => s.loggedIn)
   const lib = useRpc('library', undefined, true, nonce + (signedIn ? 1000 : 0))      // reloads by itself the moment sign-in is recognized
@@ -285,9 +286,9 @@ export function LibraryPanel({ view, go, wide = false }: { view: View; go: (v: V
   }
 
   return (
-    <aside className={`flex ${wide ? 'h-full w-full' : 'w-[300px]'} shrink-0 flex-col glass overflow-hidden rounded-[30px]`} aria-label="Your library">
-      <div className="flex items-center justify-between gap-2 px-5 pb-2 pt-4">
-        <h2 className="text-[15px] font-semibold text-mute">Your Library</h2>
+    <aside className={bare ? 'flex w-full flex-col' : `flex ${wide ? 'h-full w-full' : 'w-[300px]'} shrink-0 flex-col glass overflow-hidden rounded-[30px]`} aria-label="Your library">
+      <div className={`flex items-center justify-between gap-2 pb-2 ${bare ? 'px-1 pt-1' : 'px-5 pt-4'}`}>
+        {bare ? <span /> : <h2 className="text-[15px] font-semibold text-mute">Your Library</h2>}
         <button onClick={() => { setNaming((n) => !n); setMsg(null) }} aria-expanded={naming}
           className="flex h-7 items-center gap-1 rounded-full border border-white/10 bg-white/[.06] pl-2 pr-3 text-[12px] font-medium text-white/65 transition-colors hover:border-white/20 hover:bg-white/[.12] hover:text-white">
           <Plus size={14} strokeWidth={2.4} className={`transition-transform duration-300 ${naming ? 'rotate-45' : ''}`} />New playlist
@@ -342,7 +343,7 @@ export function LibraryPanel({ view, go, wide = false }: { view: View; go: (v: V
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+      <div className={bare ? 'pb-2' : 'min-h-0 flex-1 overflow-y-auto px-2 pb-2'}>
         <div ref={listRef} className="relative">
           {ordered.map(renderRow)}
         </div>

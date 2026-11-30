@@ -399,7 +399,7 @@ input[type="range"].hue-slider::-webkit-slider-thumb { -webkit-appearance: none;
 .art-fade { animation: art-fade .35s ease backwards; }
 
 /* Now Playing */
-.art-stage { transition: transform .6s cubic-bezier(.2,.9,.25,1.1), opacity .35s, filter .35s; box-shadow: 0 30px 70px rgba(0,0,0,.6); border-radius: 14px; }
+.art-stage { transition: transform .6s cubic-bezier(.2,.9,.25,1.1), translate .45s cubic-bezier(.2,.9,.25,1.1), rotate .45s cubic-bezier(.2,.9,.25,1.1), opacity .35s, filter .35s; box-shadow: 0 30px 70px rgba(0,0,0,.6); border-radius: 14px; }
 .art-stage.art-paused { transform: scale(.82); box-shadow: 0 14px 34px rgba(0,0,0,.45); }
 .art-stage.art-pending { opacity: .55; filter: saturate(.6); }
 .circle-btn { background: rgba(255,255,255,.12); }
@@ -415,3 +415,7 @@ input[type="range"].hue-slider::-webkit-slider-thumb { -webkit-appearance: none;
 .np-lyrics aside > button { display: none; }                       /* no sync / video pills in the phone's lyrics */
 .np-lyrics p { font-size: 26px !important; line-height: 1.22 !important; letter-spacing: -.01em; }
 .np-lyrics .flex.flex-col.gap-2 { gap: 18px; }
+
+/* mini player progress hairline */
+.mini-progress { background: rgba(255,255,255,.12); }
+.mini-progress > span { transition: width .5s linear; }

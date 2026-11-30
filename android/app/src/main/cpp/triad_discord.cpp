@@ -19,6 +19,13 @@ std::string str(JNIEnv* env, jstring s) {
   if (c) env->ReleaseStringUTFChars(s, c);
   return out;
 }
+/** at most n bytes, never cutting a character in half (Discord rejects broken UTF-8) */
+std::string cut(const std::string& s, size_t n = 120) {
+  if (s.size() <= n) return s;
+  size_t i = n;
+  while (i > 0 && (static_cast<unsigned char>(s[i]) & 0xC0) == 0x80) --i;
+  return s.substr(0, i);
+}
 void log(const std::string& m) { __android_log_print(ANDROID_LOG_INFO, "TriadDiscord", "%s", m.c_str()); }
 }  // namespace
 
@@ -31,18 +38,21 @@ extern "C" JNIEXPORT void JNICALL Java_dev_you_triad_DiscordBridge_nativeInit(JN
 }
 
 extern "C" JNIEXPORT void JNICALL Java_dev_you_triad_DiscordBridge_nativeUpdate(
-    JNIEnv* env, jclass, jstring title, jstring artist, jstring album, jstring artwork, jlong startMs, jlong endMs) {
+    JNIEnv* env, jclass, jstring title, jstring artist, jstring album, jstring artwork, jstring party, jlong startMs, jlong endMs) {
   if (!client) return;
   discordpp::Activity activity;
   activity.SetType(discordpp::ActivityTypes::Listening);
   activity.SetStatusDisplayType(discordpp::StatusDisplayTypes::Details);   // "Listening to <song>" in the member list
-  const std::string t = str(env, title), a = str(env, artist), al = str(env, album), art = str(env, artwork);
-  activity.SetDetails(t.substr(0, 120));
-  if (!a.empty()) activity.SetState(a.substr(0, 120));
+  const std::string t = str(env, title), a = str(env, artist), al = str(env, album), art = str(env, artwork), p = str(env, party);
+  activity.SetDetails(cut(t));
+  std::string state = a.empty() ? "Unknown artist" : a;
+  if (!p.empty()) state += " \xC2\xB7 " + p;                     // "Artist · with Alice"
+  activity.SetState(cut(state));
   if (!art.empty()) {
     discordpp::ActivityAssets assets;
     assets.SetLargeImage(art);
-    if (!al.empty()) assets.SetLargeText(al.substr(0, 120));
+    const std::string text = !p.empty() ? "Listening " + p + " on Triad" : (!al.empty() ? al : t);
+    assets.SetLargeText(cut(text));
     activity.SetAssets(assets);
   }
   if (startMs > 0) {

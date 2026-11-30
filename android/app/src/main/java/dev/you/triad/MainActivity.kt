@@ -8,6 +8,9 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.Network
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -15,6 +18,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -26,6 +30,7 @@ import android.webkit.JsPromptResult
 import android.webkit.JsResult
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -74,6 +79,9 @@ class MainActivity : Activity() {
     private var loginWeb: WebView? = null
     private var cookieRequest = 0
     private var destroyed = false
+    private var engineFailed = false                     // the player page couldn't load (offline, network hiccup)
+    private var retryIn = 3000L
+    private var netCallback: ConnectivityManager.NetworkCallback? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -83,6 +91,7 @@ class MainActivity : Activity() {
         WebView.setWebContentsDebuggingEnabled(debuggable)
 
         edgeToEdge()
+        volumeControlStream = AudioManager.STREAM_MUSIC          // volume buttons always change the music volume
         root = FrameLayout(this)
         root.setBackgroundColor(Color.BLACK)
         engineScript = "(function(){if(window.__triadEngineBoot)return;window.__triadEngineBoot=true;\n" +
@@ -103,6 +112,7 @@ class MainActivity : Activity() {
         engine.loadUrl(YTM_URL)
 
         DiscordBridge.attach(this)                        // Discord status (when this build includes Discord's SDK)
+        watchNetwork()
 
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFY)
@@ -217,6 +227,10 @@ class MainActivity : Activity() {
             }
             override fun onPageFinished(view: WebView, url: String?) {
                 if (!docStartScript && Uri.parse(url ?: "").host == "music.youtube.com") view.evaluateJavascript(engineScript, null)
+                if (!engineFailed) retryIn = 3000L
+            }
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                if (request.isForMainFrame) { Log.w(TAG, "player page failed to load: ${error.description}"); engineLoadFailed() }
             }
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val u = request.url
@@ -240,6 +254,27 @@ class MainActivity : Activity() {
         }
         if (Build.VERSION.SDK_INT >= 26) w.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
         return w
+    }
+
+    /** No connection when the player page loaded (or it dropped mid-load): try again as soon as the network is back, and every so often. */
+    private fun engineLoadFailed() {
+        if (destroyed) return
+        engineFailed = true
+        main.removeCallbacks(retryEngine)
+        main.postDelayed(retryEngine, retryIn)
+        retryIn = (retryIn * 2).coerceAtMost(30_000L)
+    }
+    private val retryEngine = Runnable {
+        if (!destroyed && engineFailed) { engineFailed = false; Log.i(TAG, "reloading the player page"); engine.loadUrl(YTM_URL) }
+    }
+    private fun watchNetwork() {
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                main.post { if (engineFailed) { retryIn = 3000L; main.removeCallbacks(retryEngine); retryEngine.run() } }
+            }
+        }
+        try { cm.registerDefaultNetworkCallback(cb); netCallback = cb } catch (e: Exception) { Log.w(TAG, "can't watch the network: ${e.message}") }
     }
 
     /** The phone's WebView user agent, made to look like desktop Chrome on Windows (same Chrome version). */
@@ -298,6 +333,19 @@ class MainActivity : Activity() {
         @JavascriptInterface fun discordAvailable(): Boolean = DiscordBridge.available
         @JavascriptInterface fun setDiscord(on: Boolean) { main.post { DiscordBridge.setEnabled(on) } }
         @JavascriptInterface fun appVersion(): String = this@MainActivity.appVersion()
+        /** a small vibration for taps that matter (play, skip, like, long press); follows the phone's touch-vibration setting */
+        @JavascriptInterface fun haptic(kind: String) {
+            main.post {
+                if (destroyed) return@post
+                val c = when (kind) {
+                    "long" -> HapticFeedbackConstants.LONG_PRESS
+                    "tick" -> HapticFeedbackConstants.CLOCK_TICK
+                    "confirm" -> if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY
+                    else -> HapticFeedbackConstants.KEYBOARD_TAP
+                }
+                ui.performHapticFeedback(c)
+            }
+        }
     }
 
     /** called by the hidden YouTube Music page (window.TriadEngine) */
@@ -446,7 +494,10 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         destroyed = true
+        main.removeCallbacks(retryEngine)
+        netCallback?.let { try { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(it) } catch (e: Exception) { } }
         if (Hub.activity === this) Hub.activity = null
+        PlayerWidget.stopped(this)                        // its buttons open the app again
         if (isFinishing) PlaybackService.stop(this)
         for (w in listOfNotNull(loginWeb, ui, engine)) {
             try { (w.parent as? ViewGroup)?.removeView(w); w.destroy() } catch (e: Exception) { }

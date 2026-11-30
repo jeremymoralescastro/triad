@@ -7,6 +7,7 @@
  *               ◀──────────          ◀──__triadNative.fromEngine──       ◀──
  */
 import { CH, emptyState, type Command, type LoginStatus, type MainSettings, type PartyStatus, type PlayerState, type RpcMethod, type UpdateStatus } from '@shared/types'
+import { cleanTitle } from '@shared/title'
 import { getLyrics } from '../../src/main/lyrics'
 import { party } from '../../src/main/party'
 import { ipcMain, emitToUi } from './ipc'
@@ -20,18 +21,21 @@ const log = (m: string) => { console.log(m); try { native.log(m) } catch { /* ig
 let state: PlayerState = { ...emptyState, engineReady: true, backend: 'ytm' }
 const publish = () => { emitToUi(CH.state, state); pushNative(state) }
 
+/** "with Alice, Bob" while in a listening party (shown on Discord, like desktop) */
+let partyWith = ''
 /** now-playing info for Android's notification / lock screen: sent on any change that matters, and the position when it jumps */
 let nativeKey = '', nativePos = 0, nativeAt = 0
 function pushNative(s: PlayerState) {
-  const key = JSON.stringify([s.videoId, s.title, s.artist, s.artwork, s.paused, Math.round(s.duration), s.adActive, s.likeStatus])
+  const key = JSON.stringify([s.videoId, s.title, s.artist, s.artwork, s.paused, Math.round(s.duration), s.adActive, s.likeStatus, partyWith])
   const now = Date.now()
   const expected = nativePos + (s.paused ? 0 : (now - nativeAt) / 1000) * (s.speed || 1)
   if (key === nativeKey && Math.abs(expected - s.currentTime) < 2.5 && now - nativeAt < 15_000) return
   nativeKey = key; nativePos = s.currentTime; nativeAt = now
   try {
     native.state(JSON.stringify({
-      videoId: s.videoId ?? '', title: s.adActive ? 'Skipping an ad…' : s.title, artist: s.artist, album: s.album, artwork: s.artwork ?? '',
-      paused: s.paused, position: s.currentTime, duration: s.duration, speed: s.speed || 1, liked: s.likeStatus === 'LIKE'
+      videoId: s.videoId ?? '', title: s.adActive ? 'Skipping an ad…' : (cleanTitle(s.title, s.artist) || s.title), artist: s.artist, album: s.album, artwork: s.artwork ?? '',
+      paused: s.paused, position: s.currentTime, duration: s.duration, speed: s.speed || 1, liked: s.likeStatus === 'LIKE',
+      ad: !!s.adActive, party: partyWith
     }))
   } catch { /* ignore */ }
 }
@@ -218,7 +222,15 @@ ipcMain.handle(CH.aiKey, (_e, op?: { set?: string }) => { if (op && typeof op.se
 ipcMain.handle(CH.aiSuggest, (_e, a: { prompt: string; count: number }) => suggestPlaylist(String(a?.prompt ?? '').slice(0, 500), Number(a?.count)))
 
 /* ---- listening party (same relay as desktop, so phones and computers can be in one party) ---- */
-party.configure({ send, backend: () => 'ytm', emit: (s: PartyStatus) => emitToUi(CH.partyStatus, s) })
+party.configure({
+  send, backend: () => 'ytm',
+  emit: (s: PartyStatus) => {
+    emitToUi(CH.partyStatus, s)
+    const who = s.role === 'host' ? (s.names ?? []) : s.role === 'guest' && s.hostName ? [s.hostName] : []
+    const w = who.length ? 'with ' + (who.length > 3 ? `${who.slice(0, 3).join(', ')} +${who.length - 3}` : who.join(', ')) : ''
+    if (w !== partyWith) { partyWith = w; pushNative(state) }
+  }
+})
 const cleanName = (n?: string) => String(n ?? '').replace(/[\u0000-\u001f]/g, '').slice(0, 40)
 ipcMain.handle(CH.partyHost, (_e, name?: string) => party.host(cleanName(name)))
 ipcMain.handle(CH.partyJoin, (_e, code: string, name?: string) => party.join(String(code ?? ''), cleanName(name)))

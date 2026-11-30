@@ -9,6 +9,7 @@ import { cleanTitle } from '@/lib/title'
 import { Wallpaper } from '@/components/Wallpaper'
 import { Thumb, fixUrl } from '@/components/Thumb'
 import { hiRes } from '@/lib/art'
+import { haptic } from '@/lib/haptics'
 import { SearchBox } from '@/components/SearchBox'
 import { PartyButton } from '@/components/PartyButton'
 import { HomeStats } from '@/components/HomeStats'
@@ -26,7 +27,11 @@ import { ErrorBoundary } from './ErrorBoundary'
 
 type Tab = 'home' | 'search' | 'library'
 type Pane = 'song' | 'lyrics' | 'queue'
-const cmd = (c: Parameters<typeof window.ytm.command>[0]) => window.ytm.command(c)
+const cmd = (c: Parameters<typeof window.ytm.command>[0]) => {
+  if (c.type === 'like') haptic('confirm')
+  else if (c.type === 'togglePlay' || c.type === 'next' || c.type === 'previous' || c.type === 'shuffle' || c.type === 'repeat') haptic('light')
+  return window.ytm.command(c)
+}
 const greeting = () => {
   const h = new Date().getHours()
   return h < 5 ? 'Still up?' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'
@@ -94,7 +99,7 @@ export function MobileApp() {
   const open = (it: Item) => { const v = openTarget(it); if (v) push(v) }
   const goTab = (t: Tab) => {
     if (t === tab && !stack.length) { scroller.current?.scrollTo({ top: 0, behavior: 'smooth' }); return }
-    motion.current = 'tab'; setStack([]); setTab(t)
+    haptic('tick'); motion.current = 'tab'; setStack([]); setTab(t)
   }
   useLayoutEffect(() => { scroller.current?.scrollTo({ top: 0 }); setScrolled(false) }, [top, tab])
   useEffect(() => { if (wide && tab === 'library') setTab('home') }, [wide, tab])
@@ -256,7 +261,7 @@ function useLongPress() {
       timer = setTimeout(() => {
         if (!start || Date.now() - nativeAt < 800) return          // Android already sent one
         swallow = true
-        try { navigator.vibrate?.(12) } catch { /* ignore */ }
+        haptic('long')
         target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: start.x, clientY: start.y }))
         start = null
       }, 500)
@@ -365,8 +370,21 @@ function MiniPlayer({ onOpen }: { onOpen: (pane: Pane) => void }) {
           <span key={String(s.paused)} className="icon-swap">{s.paused ? <Play size={24} fill="currentColor" strokeWidth={0} /> : <Pause size={24} fill="currentColor" strokeWidth={0} />}</span>
         </button>
         <button onClick={stop(() => cmd({ type: 'next' }))} aria-label="Next" className="tap grid size-11 shrink-0 place-items-center text-white"><SkipForward size={26} fill="currentColor" strokeWidth={0} /></button>
+        <MiniProgress />
       </div>
     </div>
+  )
+}
+
+/** a hairline along the bottom of the mini player showing how far into the song you are */
+function MiniProgress() {
+  const live = useLiveTime()
+  const duration = usePlayer((s) => s.duration)
+  const pct = duration ? Math.min(100, (live / duration) * 100) : 0
+  return (
+    <span aria-hidden className="mini-progress pointer-events-none absolute inset-x-[18px] bottom-[3px] h-[2px] overflow-hidden rounded-full">
+      <span className="block h-full rounded-full bg-white/70" style={{ width: `${pct}%` }} />
+    </span>
   )
 }
 
@@ -379,6 +397,19 @@ function NowPlaying({ pane, setPane, onClose, wide }: { pane: Pane; setPane: (p:
   const close = () => { if (closing) return; setClosing(true); setTimeout(onClose, 280) }
   // pull down to close (on the artwork / top bar; in the lyrics and queue lists only from the top bar, so they still scroll)
   const drag = useDrag((_x, y, _vx, vy) => { if (y > 130 || vy > 0.7) close(); else setDy(0) }, (x, y) => { if (y > 0 && Math.abs(y) > Math.abs(x)) setDy(y) })
+  // on the artwork: pull down to close, or swipe sideways for the next / previous song
+  const [artDx, setArtDx] = useState(0)
+  const axis = useRef<'x' | 'y' | null>(null)
+  const artDrag = useDrag((x, y, vx, vy) => {
+    const a = axis.current; axis.current = null
+    setArtDx(0)
+    if (a === 'x') { if (Math.abs(x) > 80 || Math.abs(vx) > 0.6) cmd({ type: x < 0 ? 'next' : 'previous' }); return }
+    if (y > 130 || vy > 0.7) close(); else setDy(0)
+  }, (x, y) => {
+    if (!axis.current && Math.hypot(x, y) > 12) axis.current = Math.abs(x) > Math.abs(y) ? 'x' : 'y'
+    if (axis.current === 'x') setArtDx(Math.max(-140, Math.min(140, x * 0.8)))
+    else if (axis.current === 'y' && y > 0) setDy(y)
+  })
   const more = (e: RMouseEvent) => s.videoId && openSongMenu({ videoId: s.videoId, title: s.title, artist: s.artist, album: s.album, albumId: s.albumId, thumbnail: s.artwork ?? undefined }, e)
   const current: Pane = wide && pane === 'song' ? 'lyrics' : pane
   const toggle = (p: Pane) => setPane(current === p ? (wide ? 'lyrics' : 'song') : p)
@@ -410,8 +441,9 @@ function NowPlaying({ pane, setPane, onClose, wide }: { pane: Pane; setPane: (p:
 
       <div className={`safe-x relative z-10 flex min-h-0 flex-1 ${wide ? 'flex-row gap-10 px-10' : 'flex-col px-7'}`}>
         {(wide || current === 'song') && (
-          <div className={`flex min-h-0 items-center justify-center ${wide ? 'w-[44%] shrink-0 py-6' : 'flex-1 py-4'}`} {...(wide ? {} : drag)}>
-            <div className={`art-stage aspect-square max-h-full w-full max-w-[470px] ${s.paused ? 'art-paused' : ''} ${pending ? 'art-pending' : ''}`}>
+          <div className={`flex min-h-0 items-center justify-center ${wide ? 'w-[44%] shrink-0 py-6' : 'flex-1 py-4'}`} {...artDrag}>
+            <div className={`art-stage aspect-square max-h-full w-full max-w-[470px] ${s.paused ? 'art-paused' : ''} ${pending ? 'art-pending' : ''}`}
+              style={artDx ? { translate: `${artDx}px 0`, rotate: `${artDx / 40}deg`, transition: 'none' } : undefined}>
               <Art src={s.artwork} videoId={s.videoId} px={1080} radius={14} className="size-full" />
             </div>
           </div>
@@ -480,7 +512,7 @@ function Scrub() {
   return (
     <div className="pb-1 pt-3">
       <div ref={bar} className={`scrub ${drag !== null ? 'scrub-active' : ''}`} role="slider" aria-label="Seek" aria-valuemin={0} aria-valuemax={Math.round(duration)} aria-valuenow={Math.round(v)}
-        onPointerDown={(e) => { if (!duration) return; e.currentTarget.setPointerCapture(e.pointerId); setDrag(at(e.clientX)) }}
+        onPointerDown={(e) => { if (!duration) return; e.currentTarget.setPointerCapture(e.pointerId); haptic('tick'); setDrag(at(e.clientX)) }}
         onPointerMove={(e) => { if (drag !== null) setDrag(at(e.clientX)) }}
         onPointerUp={() => { if (drag !== null) { seekTo(drag); setDrag(null) } }}
         onPointerCancel={() => setDrag(null)}>

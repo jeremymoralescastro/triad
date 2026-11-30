@@ -20,7 +20,8 @@ object Hub {
 /** What the notification / lock screen shows. Sent by the UI page (android/web/host.ts → pushNative). */
 data class NowPlaying(
     val videoId: String, val title: String, val artist: String, val album: String, val artwork: String,
-    val paused: Boolean, val position: Double, val duration: Double, val speed: Double, val liked: Boolean
+    val paused: Boolean, val position: Double, val duration: Double, val speed: Double, val liked: Boolean,
+    val ad: Boolean = false, val party: String = ""
 ) {
     companion object {
         fun parse(json: String): NowPlaying? = try {
@@ -29,7 +30,7 @@ data class NowPlaying(
                 o.optString("videoId"), o.optString("title"), o.optString("artist"), o.optString("album"), o.optString("artwork"),
                 o.optBoolean("paused", true), o.optDouble("position", 0.0).let { if (it.isNaN()) 0.0 else it },
                 o.optDouble("duration", 0.0).let { if (it.isNaN()) 0.0 else it }, o.optDouble("speed", 1.0).let { if (it.isNaN() || it <= 0) 1.0 else it },
-                o.optBoolean("liked", false)
+                o.optBoolean("liked", false), o.optBoolean("ad", false), o.optString("party")
             )
         } catch (e: Exception) { null }
     }
